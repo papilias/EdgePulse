@@ -61,7 +61,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    void loadData(date, false, lang, settings);
+    void loadData(date, true, lang, settings);
   }, [date, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
