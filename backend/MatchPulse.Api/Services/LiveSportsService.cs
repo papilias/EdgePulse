@@ -247,32 +247,43 @@ public sealed partial class LiveSportsService(
             if (!gDate.StartsWith(dateStr, StringComparison.Ordinal)) continue;
 
             var code = g.TryGetProperty("gameCode", out var gc) ? gc.GetInt32() : 0;
-            var homeName = g.TryGetProperty("homeClub", out var hc) && hc.TryGetProperty("clubName", out var hn) ? hn.GetString() ?? "Home BC" : "Home BC";
-            var awayName = g.TryGetProperty("awayClub", out var ac) && ac.TryGetProperty("clubName", out var an) ? an.GetString() ?? "Away BC" : "Away BC";
+            var homeName = g.TryGetProperty("local", out var loc) && loc.TryGetProperty("club", out var lc) && lc.TryGetProperty("name", out var hn) ? hn.GetString() ?? "Home BC" : "Home BC";
+            var awayName = g.TryGetProperty("road", out var rd) && rd.TryGetProperty("club", out var rc) && rc.TryGetProperty("name", out var an) ? an.GetString() ?? "Away BC" : "Away BC";
+            var venueName = g.TryGetProperty("venue", out var vEl) && vEl.TryGetProperty("name", out var vn) && !string.IsNullOrWhiteSpace(vn.GetString()) ? vn.GetString()! : $"{homeName} Arena";
+            var played = g.TryGetProperty("played", out var pl) && pl.GetBoolean();
             var rng = new DeterministicRng($"el-{season}-{code}");
             var opps = new[] { homeName, awayName };
             var refNames = new List<string>();
 
-            using var box = await FetchJsonAsync($"https://live.euroleague.net/api/Boxscore?gamecode={code}&seasoncode={season}", null, ct);
-            if (box is not null && box.RootElement.TryGetProperty("Referees", out var refs) && refs.ValueKind == JsonValueKind.Array)
+            foreach (var rKey in new[] { "referee1", "referee2", "referee3" })
             {
-                foreach (var r in refs.EnumerateArray())
+                if (g.TryGetProperty(rKey, out var rObj) && rObj.ValueKind == JsonValueKind.Object && rObj.TryGetProperty("name", out var rNameEl) && !string.IsNullOrWhiteSpace(rNameEl.GetString()))
+                    refNames.Add(rNameEl.GetString()!);
+            }
+
+            if (refNames.Count == 0 && played)
+            {
+                using var box = await FetchJsonAsync($"https://live.euroleague.net/api/Boxscore?gamecode={code}&seasoncode={season}", null, ct);
+                if (box is not null && box.RootElement.TryGetProperty("Referees", out var refs) && refs.ValueKind == JsonValueKind.Array)
                 {
-                    if (r.TryGetProperty("Name", out var rn) && !string.IsNullOrWhiteSpace(rn.GetString()))
-                        refNames.Add(rn.GetString()!);
+                    foreach (var r in refs.EnumerateArray())
+                    {
+                        if (r.TryGetProperty("Name", out var rn) && !string.IsNullOrWhiteSpace(rn.GetString()))
+                            refNames.Add(rn.GetString()!);
+                    }
                 }
             }
 
             list.Add(new MatchDto(
                 Id: $"el-{season}-{code}", Sport: "euroleague", League: "EuroLeague", LeagueSlug: "euroleague",
                 Country: "Europe", Flag: "🇪🇺", Tier: "EL", Date: dateStr, Time: FormatTime(gDate),
-                Status: g.TryGetProperty("played", out var pl) && pl.GetBoolean() ? "finished" : "upcoming",
-                Minute: null, Score: null, Venue: $"{homeName} Arena",
+                Status: played ? "finished" : "upcoming",
+                Minute: null, Score: null, Venue: venueName,
                 Home: DataCatalog.BuildBasketballTeam(homeName, 80 + rng.NextInt(10), "euroleague", opps, dateStr, rng),
                 Away: DataCatalog.BuildBasketballTeam(awayName, 79 + rng.NextInt(10), "euroleague", opps, dateStr, rng),
                 Referee: DataCatalog.BuildBasketballRef(refNames.FirstOrDefault() ?? "EuroLeague Crew TBA", "Europe", "euroleague", dateStr, rng, crew: refNames.Skip(1).Take(2).ToList(), isEstimated: refNames.Count == 0, statsEstimated: true),
                 H2h: DataCatalog.BuildH2h(homeName, awayName, "euroleague", rng),
-                Origin: new OriginDto("LIVE", $"EuroLeague API v2 ({season})", "Modeled Last-5 Efficiency", refNames.Count > 0 ? "Crew names LIVE from EuroLeague Boxscore" : "Crew TBA")
+                Origin: new OriginDto("LIVE", $"EuroLeague API v2 ({season})", "Modeled Last-5 Efficiency", refNames.Count > 0 ? "Crew names LIVE from EuroLeague API" : "Crew TBA")
             ));
         }
         return list;
