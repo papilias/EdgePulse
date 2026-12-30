@@ -110,11 +110,23 @@ public sealed partial class LiveSportsService(
         return (matches, diagnostics);
     }
 
+    private static readonly TimeZoneInfo AthensTz = GetAthensTimeZone();
+
+    private static TimeZoneInfo GetAthensTimeZone()
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById("Europe/Athens"); }
+        catch (TimeZoneNotFoundException)
+        {
+            try { return TimeZoneInfo.FindSystemTimeZoneById("GTB Standard Time"); }
+            catch (TimeZoneNotFoundException) { return TimeZoneInfo.Local; }
+        }
+    }
+
     private static string FormatTime(string? iso)
     {
         if (string.IsNullOrEmpty(iso)) return "—";
-        return DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto)
-            ? dto.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+        return DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto)
+            ? TimeZoneInfo.ConvertTime(dto, AthensTz).ToString("HH:mm", CultureInfo.InvariantCulture)
             : "—";
     }
 
@@ -274,9 +286,11 @@ public sealed partial class LiveSportsService(
                 }
             }
 
+            var gUtcDate = g.TryGetProperty("utcDate", out var gud) && !string.IsNullOrWhiteSpace(gud.GetString()) ? gud.GetString() : gDate;
+
             list.Add(new MatchDto(
                 Id: $"el-{season}-{code}", Sport: "euroleague", League: "EuroLeague", LeagueSlug: "euroleague",
-                Country: "Europe", Flag: "🇪🇺", Tier: "EL", Date: dateStr, Time: FormatTime(gDate),
+                Country: "Europe", Flag: "🇪🇺", Tier: "EL", Date: dateStr, Time: FormatTime(gUtcDate),
                 Status: played ? "finished" : "upcoming",
                 Minute: null, Score: null, Venue: venueName,
                 Home: DataCatalog.BuildBasketballTeam(homeName, 80 + rng.NextInt(10), "euroleague", opps, dateStr, rng),
