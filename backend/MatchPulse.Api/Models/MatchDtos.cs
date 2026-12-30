@@ -221,9 +221,9 @@ public sealed record SlateResponseDto(
 );
 
 public sealed record SimulateRequestDto(
-    [property: Range(0, 100)] int FormWeight = 65,
-    [property: Range(1.0, 1.25)] double HomeAdv = 1.12,
-    [property: Range(0, 150)] int RefWeight = 100,
+    [Range(0, 100)] int FormWeight = 65,
+    [Range(1.0, 1.25)] double HomeAdv = 1.12,
+    [Range(0, 150)] int RefWeight = 100,
     string Lang = "el"
 );
 

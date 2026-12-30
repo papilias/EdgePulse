@@ -61,7 +61,12 @@ public sealed class MatchAggregatorService(
             mode = "DEMO";
         }
 
-        var items = matches.Select(m => new MatchWithPredictionDto(m, predictor.Compute(m, lang: lang))).ToList();
+        var items = matches
+            .OrderBy(m => m.Sport == "football" ? 0 : m.Sport == "nba" ? 1 : 2)
+            .ThenBy(m => GetLeaguePriority(m))
+            .ThenBy(m => m.Time, StringComparer.Ordinal)
+            .Select(m => new MatchWithPredictionDto(m, predictor.Compute(m, lang: lang)))
+            .ToList();
         var response = new SlateResponseDto(
             Date: dateStr,
             Mode: mode,
@@ -75,5 +80,49 @@ public sealed class MatchAggregatorService(
             cache.Set(cacheKey, response, TimeSpan.FromMinutes(ttl));
 
         return response;
+    }
+
+    private static readonly Dictionary<string, int> FootballLeaguePriority = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["uefa.champions"] = 1,
+        ["eng.1"] = 2,
+        ["esp.1"] = 3,
+        ["ita.1"] = 4,
+        ["ger.1"] = 5,
+        ["fra.1"] = 6,
+        ["gre.1"] = 7,
+        ["uefa.europa"] = 8,
+        ["uefa.europa.conf"] = 9,
+        ["ned.1"] = 10,
+        ["por.1"] = 11,
+        ["tur.1"] = 12,
+        ["bel.1"] = 13,
+        ["sco.1"] = 14,
+        ["bra.1"] = 15,
+        ["arg.1"] = 16,
+        ["usa.1"] = 17,
+        ["ksa.1"] = 18,
+        ["mex.1"] = 19,
+        ["pol.1"] = 20,
+        ["jpn.1"] = 21,
+        ["aus.1"] = 22,
+        ["rsa.1"] = 23,
+    };
+
+    private static int GetLeaguePriority(MatchDto m)
+    {
+        if (m.Sport != "football") return 0;
+        if (FootballLeaguePriority.TryGetValue(m.LeagueSlug, out var p)) return p;
+        return m.Tier switch
+        {
+            "UCL" => 1,
+            "UEL" => 8,
+            "UECL" => 9,
+            "Div 1" => 50,
+            "Div 2" => 100,
+            "Div 3" => 150,
+            "Div 4" => 200,
+            _ => 120
+        };
     }
 }
