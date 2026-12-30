@@ -5,18 +5,24 @@ using MatchPulse.Api.Models;
 
 namespace MatchPulse.Api.Services;
 
-public sealed class LiveSportsService(
+public sealed partial class LiveSportsService(
     IHttpClientFactory httpFactory,
     SafeHttpGuard guard,
     IConfiguration config,
     ILogger<LiveSportsService> logger)
 {
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Blocked unsafe upstream URL: {Reason}")]
+    private partial void LogBlockedUrl(string? reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Provider {Name} unavailable: {Msg}")]
+    private partial void LogProviderUnavailable(string name, string msg);
+
     private async Task<JsonDocument?> FetchJsonAsync(string url, Dictionary<string, string>? headers, CancellationToken ct)
     {
         var (ok, uri, err) = await guard.ValidateAsync(url, ct);
         if (!ok || uri is null)
         {
-            logger.LogWarning("Blocked unsafe upstream URL: {Reason}", err);
+            LogBlockedUrl(err);
             return null;
         }
 
@@ -65,7 +71,7 @@ public sealed class LiveSportsService(
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
                 sw.Stop();
-                logger.LogInformation("Provider {Name} unavailable: {Msg}", name, ex.Message);
+                LogProviderUnavailable(name, ex.Message);
                 diagnostics.Add(new ProviderDiagnosticDto(name, "err", 0, (int)sw.ElapsedMilliseconds, "Upstream unavailable"));
                 return [];
             }
