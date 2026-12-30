@@ -38,7 +38,14 @@ public sealed partial class LiveSportsService(
         if (!res.IsSuccessStatusCode) return null;
 
         await using var stream = await res.Content.ReadAsStreamAsync(ct);
-        return await JsonDocument.ParseAsync(stream, new JsonDocumentOptions { MaxDepth = 20 }, ct);
+        try
+        {
+            return await JsonDocument.ParseAsync(stream, new JsonDocumentOptions { MaxDepth = 20 }, ct);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     public async Task<(List<MatchDto> Matches, List<ProviderDiagnosticDto> Diagnostics)> SyncAllAsync(
