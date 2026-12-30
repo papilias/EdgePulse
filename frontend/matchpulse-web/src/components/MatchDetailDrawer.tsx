@@ -1,0 +1,375 @@
+import { useEffect, useState } from "react";
+import { simulateMatch } from "../api";
+import { t } from "../i18n";
+import type { Lang, MatchWithPredictionDto, PredictionDto } from "../types";
+import { CompBar, RadarChart, ScoreHeatmap, StrictnessGauge } from "./Charts";
+
+type DrawerTab = "predictions" | "stats" | "referee" | "h2h";
+
+interface Props {
+  item: MatchWithPredictionDto;
+  initialTab: DrawerTab;
+  lang: Lang;
+  starred: boolean;
+  onClose: () => void;
+  onToggleSlip: (item: MatchWithPredictionDto) => void;
+}
+
+export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, onToggleSlip }: Props) {
+  const { match: m } = item;
+  const isFb = m.sport === "football";
+  const [tab, setTab] = useState<DrawerTab>(initialTab);
+  const [pred, setPred] = useState<PredictionDto>(item.prediction);
+  const [formW, setFormW] = useState(65);
+  const [homeAdv, setHomeAdv] = useState(112);
+  const [refW, setRefW] = useState(100);
+  const [simLoading, setSimLoading] = useState(false);
+
+  useEffect(() => {
+    setTab(initialTab);
+    setPred(item.prediction);
+    setFormW(65);
+    setHomeAdv(112);
+    setRefW(100);
+  }, [item, initialTab]);
+
+  async function runSimulate(fw: number, ha: number, rw: number) {
+    setSimLoading(true);
+    try {
+      const next = await simulateMatch(m.id, m.date, fw, ha / 100, rw, lang);
+      setPred(next);
+    } finally {
+      setSimLoading(false);
+    }
+  }
+
+  function downloadMatchJson() {
+    const blob = new Blob([JSON.stringify({ match: m, prediction: pred }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${m.home.shortName}_vs_${m.away.shortName}_${m.date}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const hPct = Math.round(pred.homeProb * 100);
+  const dPct = isFb ? Math.round(pred.drawProb * 100) : 0;
+  const aPct = Math.max(0, 100 - hPct - dPct);
+  const r = m.referee;
+  const sLabel = r.strictness >= 72 ? t(lang, "strictHigh") : r.strictness >= 52 ? t(lang, "strictMid") : t(lang, "strictLow");
+
+  return (
+    <>
+      <div className="overlay" onClick={onClose} />
+      <aside className="detail-drawer" role="dialog" aria-modal="true">
+        <div className="drawer-header">
+          <div className="drawer-header-top">
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span className={`sport-chip chip-${m.sport}`}>{m.flag} {m.league}</span>
+              <span className={`source-tag ${m.origin.mode === "LIVE" ? "live" : ""}`}>{m.origin.mode}</span>
+              <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{m.country} • {m.tier}</span>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="ghost-btn btn-sm" onClick={() => onToggleSlip({ match: m, prediction: pred })}>
+                {starred ? "★" : "☆"} {t(lang, "slip")}
+              </button>
+              <button className="icon-btn" onClick={onClose} aria-label="Close">×</button>
+            </div>
+          </div>
+
+          <div className="drawer-matchup">
+            <div className="drawer-team">
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span className="team-badge" style={{ background: m.home.color, width: 30, height: 30 }}>{m.home.shortName}</span>
+                <span className="drawer-team-name">{m.home.name}</span>
+              </div>
+              <span className="form-dots">
+                {m.home.form.map((f, i) => <span key={i} className={`form-dot f-${f.toLowerCase()}`}>{f}</span>)}
+              </span>
+            </div>
+            <div className="drawer-score-box">
+              <div className="drawer-score">{m.score ? `${m.score.home} - ${m.score.away}` : m.time}</div>
+              <div style={{ fontSize: 10.5, color: "var(--text-muted)", fontFamily: "var(--mono)" }}>{m.date}</div>
+            </div>
+            <div className="drawer-team away">
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span className="drawer-team-name">{m.away.name}</span>
+                <span className="team-badge" style={{ background: m.away.color, width: 30, height: 30 }}>{m.away.shortName}</span>
+              </div>
+              <span className="form-dots">
+                {m.away.form.map((f, i) => <span key={i} className={`form-dot f-${f.toLowerCase()}`}>{f}</span>)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="drawer-tabs">
+          {(["predictions", "stats", "referee", "h2h"] as DrawerTab[]).map((id) => (
+            <button key={id} className={`drawer-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+              {id === "predictions" ? t(lang, "dtabPred") : id === "stats" ? t(lang, "dtabStats") : id === "referee" ? t(lang, "dtabRef") : t(lang, "dtabH2h")}
+            </button>
+          ))}
+        </div>
+
+        <div className="drawer-body">
+          {tab === "predictions" && (
+            <>
+              <div className="callout callout-info">
+                <strong>{t(lang, "bestPick")}:</strong> {pred.bestPick.label} ({pred.bestPick.confidence}%, @{pred.bestPick.fairOdd.toFixed(2)}) — {pred.bestPick.reason}
+              </div>
+
+              <div className="panel">
+                <h4 className="panel-title"><span>{isFb ? "1X2 Fair Probabilities" : "Moneyline Fair Probabilities"}</span></h4>
+                <div className="prob-labels" style={{ marginBottom: 6, fontSize: 12.5 }}>
+                  <span>1 • <strong>{hPct}%</strong> (@{pred.fairOdds.home.toFixed(2)})</span>
+                  {isFb && pred.fairOdds.draw && <span>X • <strong>{dPct}%</strong> (@{pred.fairOdds.draw.toFixed(2)})</span>}
+                  <span>2 • <strong>{aPct}%</strong> (@{pred.fairOdds.away.toFixed(2)})</span>
+                </div>
+                <div className="prob-bar" style={{ height: 12 }}>
+                  <div className="pb-home" style={{ width: `${hPct}%` }} />
+                  {isFb && <div className="pb-draw" style={{ width: `${dPct}%` }} />}
+                  <div className="pb-away" style={{ width: `${aPct}%` }} />
+                </div>
+              </div>
+
+              <div className="panel">
+                <h4 className="panel-title">
+                  <span>{t(lang, "simulatorTitle")} {simLoading ? "…" : ""}</span>
+                  <button
+                    className="ghost-btn btn-sm"
+                    onClick={() => {
+                      setFormW(65); setHomeAdv(112); setRefW(100);
+                      void runSimulate(65, 112, 100);
+                    }}
+                  >
+                    {t(lang, "resetSim")}
+                  </button>
+                </h4>
+                <div className="sim-grid">
+                  <div className="sim-control">
+                    <label><span>{t(lang, "simForm")}</span><strong>{formW}%</strong></label>
+                    <input type="range" min={0} max={100} value={formW} onChange={(e) => setFormW(Number(e.target.value))} onMouseUp={() => void runSimulate(formW, homeAdv, refW)} onTouchEnd={() => void runSimulate(formW, homeAdv, refW)} onKeyUp={() => void runSimulate(formW, homeAdv, refW)} />
+                  </div>
+                  <div className="sim-control">
+                    <label><span>{t(lang, "simHome")}</span><strong>{(homeAdv / 100).toFixed(2)}×</strong></label>
+                    <input type="range" min={100} max={125} value={homeAdv} onChange={(e) => setHomeAdv(Number(e.target.value))} onMouseUp={() => void runSimulate(formW, homeAdv, refW)} onTouchEnd={() => void runSimulate(formW, homeAdv, refW)} onKeyUp={() => void runSimulate(formW, homeAdv, refW)} />
+                  </div>
+                  <div className="sim-control">
+                    <label><span>{t(lang, "simRef")}</span><strong>{refW}%</strong></label>
+                    <input type="range" min={0} max={150} value={refW} onChange={(e) => setRefW(Number(e.target.value))} onMouseUp={() => void runSimulate(formW, homeAdv, refW)} onTouchEnd={() => void runSimulate(formW, homeAdv, refW)} onKeyUp={() => void runSimulate(formW, homeAdv, refW)} />
+                  </div>
+                </div>
+              </div>
+
+              <div className="panel">
+                <div className="markets-grid">
+                  {isFb ? (
+                    <>
+                      <div className="market-box highlight"><div className="market-name">Best Pick</div><div className="market-pick">{pred.bestPick.label}</div><div className="market-odds">{pred.bestPick.confidence}% • @{pred.bestPick.fairOdd.toFixed(2)}</div></div>
+                      <div className="market-box"><div className="market-name">O1.5 / O2.5 / O3.5</div><div className="market-pick">{Math.round(pred.over15 * 100)}% / {Math.round(pred.over25 * 100)}% / {Math.round(pred.over35 * 100)}%</div><div className="market-odds">xG: {pred.expectedTotal}</div></div>
+                      <div className="market-box"><div className="market-name">BTTS</div><div className="market-pick">{Math.round(pred.bttsYes * 100)}% / {Math.round(pred.bttsNo * 100)}%</div></div>
+                      <div className="market-box"><div className="market-name">Handicap</div><div className="market-pick">{pred.ahLine}</div></div>
+                      <div className="market-box"><div className="market-name">Corners</div><div className="market-pick">{pred.expCorners}</div><div className="market-odds">O9.5: {Math.round(pred.over95CornersProb * 100)}%</div></div>
+                      <div className="market-box"><div className="market-name">Cards / Pen</div><div className="market-pick">{pred.expYellows} YC • {pred.expFouls} F</div><div className="market-odds">Pen: {pred.penProb}%</div></div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="market-box highlight"><div className="market-name">Best Pick</div><div className="market-pick">{pred.bestPick.label}</div><div className="market-odds">{pred.bestPick.confidence}% • @{pred.bestPick.fairOdd.toFixed(2)}</div></div>
+                      <div className="market-box"><div className="market-name">Projected Score</div><div className="market-pick">{pred.expectedHome} - {pred.expectedAway}</div><div className="market-odds">Total: {pred.expectedTotal}</div></div>
+                      <div className="market-box"><div className="market-name">Spread</div><div className="market-pick">{pred.spreadLine}</div></div>
+                      <div className="market-box"><div className="market-name">Total ({pred.marketLine})</div><div className="market-pick">O {Math.round(pred.overTotalProb * 100)}% / U {Math.round(pred.underTotalProb * 100)}%</div></div>
+                      <div className="market-box"><div className="market-name">Fouls / FTs</div><div className="market-pick">{pred.expFouls} F • {pred.expFts} FT</div></div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {isFb && pred.matrix && (
+                <div className="panel">
+                  <h4 className="panel-title"><span>Poisson Exact Score Matrix</span></h4>
+                  <ScoreHeatmap matrix={pred.matrix} homeShort={m.home.shortName} awayShort={m.away.shortName} />
+                </div>
+              )}
+
+              {!isFb && pred.quarters && (
+                <div className="panel">
+                  <h4 className="panel-title"><span>Quarter Projections</span></h4>
+                  <div className="mini-stats-grid" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
+                    {pred.quarters.map((q) => (
+                      <div key={q.q} className="mini-stat">
+                        <div className="mini-stat-label">{q.q}</div>
+                        <div className="mini-stat-val">{q.home} - {q.away}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "stats" && (
+            <>
+              <div className="two-col">
+                <div className="panel">
+                  <h4 className="panel-title">Stat Comparison</h4>
+                  {isFb ? (
+                    <>
+                      <CompBar label="Goals For" homeVal={m.home.goalsForAvg} awayVal={m.away.goalsForAvg} />
+                      <CompBar label="xG For" homeVal={m.home.xgForAvg} awayVal={m.away.xgForAvg} />
+                      <CompBar label="Shots" homeVal={m.home.shotsAvg} awayVal={m.away.shotsAvg} />
+                      <CompBar label="Corners" homeVal={m.home.cornersForAvg} awayVal={m.away.cornersForAvg} />
+                      <CompBar label="Possession" homeVal={m.home.possessionAvg} awayVal={m.away.possessionAvg} suffix="%" />
+                      <CompBar label="Yellows" homeVal={m.home.yellowAvg} awayVal={m.away.yellowAvg} />
+                    </>
+                  ) : (
+                    <>
+                      <CompBar label="PPG" homeVal={m.home.ppg} awayVal={m.away.ppg} />
+                      <CompBar label="ORtg" homeVal={m.home.ortg} awayVal={m.away.ortg} />
+                      <CompBar label="DRtg" homeVal={m.home.drtg} awayVal={m.away.drtg} />
+                      <CompBar label="Pace" homeVal={m.home.pace} awayVal={m.away.pace} />
+                      <CompBar label="Rebounds" homeVal={m.home.rebAvg} awayVal={m.away.rebAvg} />
+                      <CompBar label="3P%" homeVal={m.home.threePctAvg} awayVal={m.away.threePctAvg} suffix="%" />
+                    </>
+                  )}
+                </div>
+                <div className="panel">
+                  <h4 className="panel-title">Radar Profile</h4>
+                  <RadarChart
+                    homeName={m.home.shortName}
+                    awayName={m.away.shortName}
+                    axes={
+                      isFb
+                        ? [
+                            { label: "ATT", home: m.home.goalsForAvg, away: m.away.goalsForAvg, max: 3.2 },
+                            { label: "xG", home: m.home.xgForAvg, away: m.away.xgForAvg, max: 3.2 },
+                            { label: "SHOTS", home: m.home.shotsAvg, away: m.away.shotsAvg, max: 20 },
+                            { label: "CORN", home: m.home.cornersForAvg, away: m.away.cornersForAvg, max: 9 },
+                            { label: "POSS", home: m.home.possessionAvg, away: m.away.possessionAvg, max: 75 },
+                            { label: "DISC", home: Math.max(0.5, 4.5 - m.home.yellowAvg), away: Math.max(0.5, 4.5 - m.away.yellowAvg), max: 4.5 }
+                          ]
+                        : [
+                            { label: "ORtg", home: m.home.ortg, away: m.away.ortg, max: 128 },
+                            { label: "PPG", home: m.home.ppg, away: m.away.ppg, max: m.sport === "nba" ? 132 : 98 },
+                            { label: "PACE", home: m.home.pace, away: m.away.pace, max: m.sport === "nba" ? 108 : 80 },
+                            { label: "REB", home: m.home.rebAvg, away: m.away.rebAvg, max: m.sport === "nba" ? 54 : 44 },
+                            { label: "AST", home: m.home.astAvg, away: m.away.astAvg, max: m.sport === "nba" ? 34 : 26 },
+                            { label: "3P%", home: m.home.threePctAvg, away: m.away.threePctAvg, max: 46 }
+                          ]
+                    }
+                  />
+                </div>
+              </div>
+              <div className="two-col">
+                {[m.home, m.away].map((team) => (
+                  <div key={team.name} className="panel" style={{ padding: 12 }}>
+                    <h4 className="panel-title">{team.name} — Last 5</h4>
+                    <table className="data-table">
+                      <thead>
+                        <tr><th>Date</th><th>Opp</th><th>Score</th>{isFb ? <><th>xG</th><th>Sh</th><th>Cor</th></> : <><th>REB</th><th>AST</th><th>FG%</th></>}</tr>
+                      </thead>
+                      <tbody>
+                        {(team.last5 ?? []).map((g, i) => (
+                          <tr key={i}>
+                            <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{g.date.slice(5)}</td>
+                            <td>{g.venue} {g.opponent}</td>
+                            <td><strong>{g.score}</strong></td>
+                            {isFb ? <><td>{g.xg}</td><td>{g.shots}</td><td>{g.corners}</td></> : <><td>{g.reb}</td><td>{g.ast}</td><td>{g.fgPct}%</td></>}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {tab === "referee" && (
+            <>
+              <div className="two-col">
+                <div className="panel" style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                  <h4 className="panel-title" style={{ width: "100%" }}><span>{r.name}</span><span className="panel-sub">{r.gamesOfficiated} games</span></h4>
+                  <StrictnessGauge score={r.strictness} label={sLabel} />
+                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 6 }}>{r.country}</div>
+                </div>
+                <div className="panel">
+                  <h4 className="panel-title">Referee Averages</h4>
+                  <div className="mini-stats-grid">
+                    {isFb ? (
+                      <>
+                        <div className="mini-stat"><div className="mini-stat-label">YC/G</div><div className="mini-stat-val" style={{ color: "#facc15" }}>{r.yellowPerGame}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">RC/G</div><div className="mini-stat-val" style={{ color: "#ef4444" }}>{r.redPerGame}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">Fouls/G</div><div className="mini-stat-val">{r.foulsPerGame}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">Pen/G</div><div className="mini-stat-val">{r.penaltiesPerGame}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">O2.5%</div><div className="mini-stat-val">{r.over25Pct}%</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">BTTS%</div><div className="mini-stat-val">{r.bttsPct}%</div></div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="mini-stat"><div className="mini-stat-label">Fouls/G</div><div className="mini-stat-val">{r.foulsPerGame}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">FTs/G</div><div className="mini-stat-val">{r.ftPerGame}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">Tech/G</div><div className="mini-stat-val">{r.techPerGame}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">Pts Impact</div><div className="mini-stat-val">{r.totalPointsImpact >= 0 ? "+" : ""}{r.totalPointsImpact}</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">Home Win%</div><div className="mini-stat-val">{r.homeWinPct}%</div></div>
+                        <div className="mini-stat"><div className="mini-stat-label">Over%</div><div className="mini-stat-val">{r.overPct}%</div></div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="panel">
+                <h4 className="panel-title">Recent Officiated Matches</h4>
+                <table className="data-table">
+                  <thead>
+                    <tr><th>Date</th><th>Fixture</th><th>Score</th>{isFb ? <><th>YC</th><th>RC</th><th>Fouls</th></> : <><th>Fouls</th><th>FTs</th><th>Total</th></>}</tr>
+                  </thead>
+                  <tbody>
+                    {r.recentGames.map((g, i) => (
+                      <tr key={i}>
+                        <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{g.date}</td>
+                        <td>{g.fixture}</td>
+                        <td><strong>{g.score}</strong></td>
+                        {isFb ? <><td>{g.yellows}</td><td>{g.reds}</td><td>{g.fouls}</td></> : <><td>{g.fouls}</td><td>{g.fts}</td><td>{g.totalPts}</td></>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+
+          {tab === "h2h" && (
+            <>
+              <div className="panel">
+                <h4 className="panel-title">Head-to-Head</h4>
+                <table className="data-table">
+                  <thead><tr><th>Date</th><th>Venue</th><th>Score</th><th>{isFb ? "Cards" : "Fouls"}</th></tr></thead>
+                  <tbody>
+                    {m.h2h.map((h, i) => (
+                      <tr key={i}>
+                        <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{h.date}</td>
+                        <td>{h.venue}</td>
+                        <td><strong>{h.homeScore} - {h.awayScore}</strong></td>
+                        <td>{h.cardsOrFouls}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="panel">
+                <h4 className="panel-title">Data Provenance</h4>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  <div><strong style={{ color: "var(--text)" }}>Mode:</strong> <span className="code-inline">{m.origin.mode}</span></div>
+                  <div><strong style={{ color: "var(--text)" }}>Fixture:</strong> {m.origin.fixtureSource}</div>
+                  <div><strong style={{ color: "var(--text)" }}>Stats:</strong> {m.origin.statsSource}</div>
+                  <div><strong style={{ color: "var(--text)" }}>Referee:</strong> {m.origin.refereeSource}</div>
+                </div>
+                <button className="primary-btn" style={{ marginTop: 12 }} onClick={downloadMatchJson}>Download JSON</button>
+              </div>
+            </>
+          )}
+        </div>
+      </aside>
+    </>
+  );
+}

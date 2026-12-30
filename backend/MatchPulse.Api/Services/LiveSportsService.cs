@@ -1,0 +1,341 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using MatchPulse.Api.Models;
+
+namespace MatchPulse.Api.Services;
+
+public sealed class LiveSportsService(
+    IHttpClientFactory httpFactory,
+    SafeHttpGuard guard,
+    IConfiguration config,
+    ILogger<LiveSportsService> logger)
+{
+    private async Task<JsonDocument?> FetchJsonAsync(string url, Dictionary<string, string>? headers, CancellationToken ct)
+    {
+        var (ok, uri, err) = await guard.ValidateAsync(url, ct);
+        if (!ok || uri is null)
+        {
+            logger.LogWarning("Blocked unsafe upstream URL: {Reason}", err);
+            return null;
+        }
+
+        var client = httpFactory.CreateClient("sports");
+        using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+        if (headers is not null)
+        {
+            foreach (var kv in headers)
+                req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+        }
+
+        using var res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!res.IsSuccessStatusCode) return null;
+
+        await using var stream = await res.Content.ReadAsStreamAsync(ct);
+        return await JsonDocument.ParseAsync(stream, new JsonDocumentOptions { MaxDepth = 20 }, ct);
+    }
+
+    public async Task<(List<MatchDto> Matches, List<ProviderDiagnosticDto> Diagnostics)> SyncAllAsync(
+        string dateStr, string? apiFootballKeyHeader, string? footballDataKeyHeader, string? euroSeasonHeader, CancellationToken ct)
+    {
+        var ymd = dateStr.Replace("-", "", StringComparison.Ordinal);
+        var season = !string.IsNullOrWhiteSpace(euroSeasonHeader)
+            ? euroSeasonHeader
+            : config["MatchPulse:EuroLeagueSeason"] ?? "E2026";
+        var apiFootballKey = !string.IsNullOrWhiteSpace(apiFootballKeyHeader)
+            ? apiFootballKeyHeader
+            : config["MatchPulse:ApiFootballKey"];
+        var footballDataKey = !string.IsNullOrWhiteSpace(footballDataKeyHeader)
+            ? footballDataKeyHeader
+            : config["MatchPulse:FootballDataKey"];
+
+        var diagnostics = new List<ProviderDiagnosticDto>();
+        var matches = new List<MatchDto>();
+
+        async Task<List<MatchDto>> RunProvider(string name, Func<Task<List<MatchDto>>> fn)
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                var list = await fn();
+                sw.Stop();
+                diagnostics.Add(new ProviderDiagnosticDto(name, list.Count > 0 ? "ok" : "warn", list.Count, (int)sw.ElapsedMilliseconds, list.Count > 0 ? $"{list.Count} matches" : "0 matches"));
+                return list;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                sw.Stop();
+                logger.LogInformation("Provider {Name} unavailable: {Msg}", name, ex.Message);
+                diagnostics.Add(new ProviderDiagnosticDto(name, "err", 0, (int)sw.ElapsedMilliseconds, "Upstream unavailable"));
+                return [];
+            }
+        }
+
+        var soccerTask = !string.IsNullOrWhiteSpace(apiFootballKey)
+            ? RunProvider("API-Football v3", () => FetchApiFootballAsync(dateStr, apiFootballKey, ct))
+            : RunProvider("ESPN Soccer Global", () => FetchEspnSoccerAsync(dateStr, ymd, ct));
+
+        var nbaTask = RunProvider("ESPN NBA", () => FetchEspnNbaAsync(dateStr, ymd, ct));
+        var euroTask = RunProvider("EuroLeague v2", () => FetchEuroLeagueAsync(dateStr, season, ct));
+
+        var tasks = new List<Task<List<MatchDto>>> { soccerTask, nbaTask, euroTask };
+        if (!string.IsNullOrWhiteSpace(footballDataKey))
+            tasks.Add(RunProvider("Football-Data.org", () => FetchFootballDataAsync(dateStr, footballDataKey, ct)));
+
+        var results = await Task.WhenAll(tasks);
+        foreach (var list in results) matches.AddRange(list);
+
+        // Loose deduplication
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        matches = matches.Where(m =>
+        {
+            var hk = m.Home.Name.Length > 8 ? m.Home.Name[..8] : m.Home.Name;
+            var ak = m.Away.Name.Length > 8 ? m.Away.Name[..8] : m.Away.Name;
+            return seen.Add($"{m.Sport}|{hk}|{ak}");
+        }).ToList();
+
+        return (matches, diagnostics);
+    }
+
+    private static string FormatTime(string? iso)
+    {
+        if (string.IsNullOrEmpty(iso)) return "—";
+        return DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto)
+            ? dto.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+            : "—";
+    }
+
+    private async Task<List<MatchDto>> FetchEspnSoccerAsync(string dateStr, string ymd, CancellationToken ct)
+    {
+        using var doc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates={ymd}&limit=250", null, ct);
+        if (doc is null || !doc.RootElement.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Array)
+            return [];
+
+        var list = new List<MatchDto>();
+        foreach (var ev in events.EnumerateArray().Take(120))
+        {
+            if (!ev.TryGetProperty("competitions", out var comps) || comps.GetArrayLength() == 0) continue;
+            var comp = comps[0];
+            if (!comp.TryGetProperty("competitors", out var cArr) || cArr.GetArrayLength() < 2) continue;
+
+            var homeEl = cArr[0];
+            var awayEl = cArr[1];
+            foreach (var c in cArr.EnumerateArray())
+            {
+                if (c.TryGetProperty("homeAway", out var ha))
+                {
+                    if (ha.GetString() == "home") homeEl = c;
+                    else if (ha.GetString() == "away") awayEl = c;
+                }
+            }
+
+            var id = ev.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString("N");
+            var homeName = homeEl.TryGetProperty("team", out var ht) && ht.TryGetProperty("displayName", out var hn) ? hn.GetString() ?? "Home" : "Home";
+            var awayName = awayEl.TryGetProperty("team", out var at) && at.TryGetProperty("displayName", out var an) ? an.GetString() ?? "Away" : "Away";
+            var slug = ev.TryGetProperty("season", out var sea) && sea.TryGetProperty("slug", out var sl) ? sl.GetString() ?? "intl" : "intl";
+            var lMeta = DataCatalog.ResolveLeague(slug);
+            var stState = ev.TryGetProperty("status", out var st) && st.TryGetProperty("type", out var tp) && tp.TryGetProperty("state", out var ste) ? ste.GetString() : "pre";
+            var status = stState == "in" ? "live" : stState == "post" ? "finished" : "upcoming";
+
+            var rng = new DeterministicRng($"espn-fb-{id}");
+            var opps = new[] { homeName, awayName };
+            ScoreDto? score = null;
+            if (status != "upcoming")
+            {
+                _ = int.TryParse(homeEl.TryGetProperty("score", out var hs) ? hs.GetString() : "0", out var hVal);
+                _ = int.TryParse(awayEl.TryGetProperty("score", out var ascore) ? ascore.GetString() : "0", out var aVal);
+                score = new ScoreDto(hVal, aVal);
+            }
+
+            string? refName = null;
+            if (list.Count < 10)
+            {
+                using var sumDoc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/soccer/{Uri.EscapeDataString(slug)}/summary?event={Uri.EscapeDataString(id)}", null, ct);
+                if (sumDoc is not null && sumDoc.RootElement.TryGetProperty("gameInfo", out var gi) && gi.TryGetProperty("officials", out var offs) && offs.GetArrayLength() > 0)
+                    refName = offs[0].TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
+            }
+
+            list.Add(new MatchDto(
+                Id: $"espn-fb-{id}", Sport: "football", League: lMeta.Name, LeagueSlug: lMeta.Slug,
+                Country: lMeta.Country, Flag: lMeta.Flag, Tier: lMeta.Tier,
+                Date: dateStr, Time: FormatTime(ev.TryGetProperty("date", out var dEl) ? dEl.GetString() : null),
+                Status: status, Minute: status == "live" ? "LIVE" : null, Score: score,
+                Venue: $"{homeName} Stadium",
+                Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),
+                Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng),
+                Referee: DataCatalog.BuildFootballRef(refName ?? "TBA (Model Ref Estimate)", lMeta.Country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
+                H2h: DataCatalog.BuildH2h(homeName, awayName, "football", rng),
+                Origin: new OriginDto("LIVE", $"ESPN Soccer API ({lMeta.Slug})", "Modeled Last-5 splits", refName is not null ? "Official name LIVE from ESPN; historical card averages modeled" : "Official TBA — baseline profile")
+            ));
+        }
+
+        return list;
+    }
+
+    private async Task<List<MatchDto>> FetchEspnNbaAsync(string dateStr, string ymd, CancellationToken ct)
+    {
+        using var doc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={ymd}", null, ct);
+        if (doc is null || !doc.RootElement.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Array)
+            return [];
+
+        var list = new List<MatchDto>();
+        foreach (var ev in events.EnumerateArray().Take(20))
+        {
+            if (!ev.TryGetProperty("competitions", out var comps) || comps.GetArrayLength() == 0) continue;
+            var cArr = comps[0].GetProperty("competitors");
+            var homeEl = cArr[0];
+            var awayEl = cArr[1];
+            foreach (var c in cArr.EnumerateArray())
+            {
+                if (c.TryGetProperty("homeAway", out var ha))
+                {
+                    if (ha.GetString() == "home") homeEl = c;
+                    else if (ha.GetString() == "away") awayEl = c;
+                }
+            }
+
+            var id = ev.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString("N");
+            var homeName = homeEl.GetProperty("team").GetProperty("displayName").GetString() ?? "Home";
+            var awayName = awayEl.GetProperty("team").GetProperty("displayName").GetString() ?? "Away";
+            var rng = new DeterministicRng($"espn-nba-{id}");
+            var opps = new[] { homeName, awayName };
+            var stState = ev.TryGetProperty("status", out var st) && st.TryGetProperty("type", out var tp) && tp.TryGetProperty("state", out var ste) ? ste.GetString() : "pre";
+            var status = stState == "in" ? "live" : stState == "post" ? "finished" : "upcoming";
+
+            list.Add(new MatchDto(
+                Id: $"espn-nba-{id}", Sport: "nba", League: "NBA", LeagueSlug: "nba",
+                Country: "USA", Flag: "🇺🇸", Tier: "NBA",
+                Date: dateStr, Time: FormatTime(ev.TryGetProperty("date", out var dEl) ? dEl.GetString() : null),
+                Status: status, Minute: status == "live" ? "LIVE" : null, Score: null,
+                Venue: $"{homeName} Arena",
+                Home: DataCatalog.BuildBasketballTeam(homeName, 79 + rng.NextInt(12), "nba", opps, dateStr, rng),
+                Away: DataCatalog.BuildBasketballTeam(awayName, 78 + rng.NextInt(12), "nba", opps, dateStr, rng),
+                Referee: DataCatalog.BuildBasketballRef("NBA Crew TBA", "USA", "nba", dateStr, rng, isEstimated: true, statsEstimated: true),
+                H2h: DataCatalog.BuildH2h(homeName, awayName, "nba", rng),
+                Origin: new OriginDto("LIVE", "ESPN NBA Scoreboard API", "Modeled Last-5 Pace/ORtg/DRtg", "Crew TBA — baseline NBA profile")
+            ));
+        }
+        return list;
+    }
+
+    private async Task<List<MatchDto>> FetchEuroLeagueAsync(string dateStr, string season, CancellationToken ct)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(season, @"^[EU]\d{4}$"))
+            return [];
+
+        using var doc = await FetchJsonAsync($"https://api-live.euroleague.net/v2/competitions/E/seasons/{season}/games?Limit=400", null, ct);
+        if (doc is null || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+            return [];
+
+        var list = new List<MatchDto>();
+        foreach (var g in data.EnumerateArray())
+        {
+            var gDate = g.TryGetProperty("date", out var gd) ? gd.GetString() ?? "" : "";
+            if (!gDate.StartsWith(dateStr, StringComparison.Ordinal)) continue;
+
+            var code = g.TryGetProperty("gameCode", out var gc) ? gc.GetInt32() : 0;
+            var homeName = g.TryGetProperty("homeClub", out var hc) && hc.TryGetProperty("clubName", out var hn) ? hn.GetString() ?? "Home BC" : "Home BC";
+            var awayName = g.TryGetProperty("awayClub", out var ac) && ac.TryGetProperty("clubName", out var an) ? an.GetString() ?? "Away BC" : "Away BC";
+            var rng = new DeterministicRng($"el-{season}-{code}");
+            var opps = new[] { homeName, awayName };
+            var refNames = new List<string>();
+
+            using var box = await FetchJsonAsync($"https://live.euroleague.net/api/Boxscore?gamecode={code}&seasoncode={season}", null, ct);
+            if (box is not null && box.RootElement.TryGetProperty("Referees", out var refs) && refs.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var r in refs.EnumerateArray())
+                {
+                    if (r.TryGetProperty("Name", out var rn) && !string.IsNullOrWhiteSpace(rn.GetString()))
+                        refNames.Add(rn.GetString()!);
+                }
+            }
+
+            list.Add(new MatchDto(
+                Id: $"el-{season}-{code}", Sport: "euroleague", League: "EuroLeague", LeagueSlug: "euroleague",
+                Country: "Europe", Flag: "🇪🇺", Tier: "EL", Date: dateStr, Time: FormatTime(gDate),
+                Status: g.TryGetProperty("played", out var pl) && pl.GetBoolean() ? "finished" : "upcoming",
+                Minute: null, Score: null, Venue: $"{homeName} Arena",
+                Home: DataCatalog.BuildBasketballTeam(homeName, 80 + rng.NextInt(10), "euroleague", opps, dateStr, rng),
+                Away: DataCatalog.BuildBasketballTeam(awayName, 79 + rng.NextInt(10), "euroleague", opps, dateStr, rng),
+                Referee: DataCatalog.BuildBasketballRef(refNames.FirstOrDefault() ?? "EuroLeague Crew TBA", "Europe", "euroleague", dateStr, rng, crew: refNames.Skip(1).Take(2).ToList(), isEstimated: refNames.Count == 0, statsEstimated: true),
+                H2h: DataCatalog.BuildH2h(homeName, awayName, "euroleague", rng),
+                Origin: new OriginDto("LIVE", $"EuroLeague API v2 ({season})", "Modeled Last-5 Efficiency", refNames.Count > 0 ? "Crew names LIVE from EuroLeague Boxscore" : "Crew TBA")
+            ));
+        }
+        return list;
+    }
+
+    private async Task<List<MatchDto>> FetchApiFootballAsync(string dateStr, string apiKey, CancellationToken ct)
+    {
+        var headers = new Dictionary<string, string> { ["x-apisports-key"] = apiKey };
+        using var doc = await FetchJsonAsync($"https://v3.football.api-sports.io/fixtures?date={dateStr}", headers, ct);
+        if (doc is null || !doc.RootElement.TryGetProperty("response", out var resp) || resp.ValueKind != JsonValueKind.Array)
+            return [];
+
+        var list = new List<MatchDto>();
+        foreach (var item in resp.EnumerateArray().Take(120))
+        {
+            var fix = item.GetProperty("fixture");
+            var league = item.GetProperty("league");
+            var teams = item.GetProperty("teams");
+            var id = fix.GetProperty("id").GetInt32();
+            var homeName = teams.GetProperty("home").GetProperty("name").GetString() ?? "Home";
+            var awayName = teams.GetProperty("away").GetProperty("name").GetString() ?? "Away";
+            var country = league.TryGetProperty("country", out var cEl) ? cEl.GetString() ?? "World" : "World";
+            var refName = fix.TryGetProperty("referee", out var rEl) && rEl.ValueKind == JsonValueKind.String ? rEl.GetString() : null;
+            var rng = new DeterministicRng($"apifb-{id}");
+            var opps = new[] { homeName, awayName };
+
+            list.Add(new MatchDto(
+                Id: $"apifb-{id}", Sport: "football",
+                League: league.TryGetProperty("name", out var ln) ? ln.GetString() ?? "Football" : "Football",
+                LeagueSlug: $"apifb.{league.GetProperty("id").GetInt32()}",
+                Country: country, Flag: DataCatalog.GetFlag(country), Tier: "League",
+                Date: dateStr, Time: FormatTime(fix.TryGetProperty("date", out var fd) ? fd.GetString() : null),
+                Status: "upcoming", Minute: null, Score: null, Venue: $"{homeName} Stadium",
+                Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),
+                Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng),
+                Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.5, dateStr, rng, isEstimated: string.IsNullOrEmpty(refName), statsEstimated: true),
+                H2h: DataCatalog.BuildH2h(homeName, awayName, "football", rng),
+                Origin: new OriginDto("LIVE", "API-Football v3 (Global)", "Modeled Last-5 splits", !string.IsNullOrEmpty(refName) ? "Referee name LIVE from API-Football" : "Referee TBA")
+            ));
+        }
+        return list;
+    }
+
+    private async Task<List<MatchDto>> FetchFootballDataAsync(string dateStr, string apiKey, CancellationToken ct)
+    {
+        var headers = new Dictionary<string, string> { ["X-Auth-Token"] = apiKey };
+        using var doc = await FetchJsonAsync($"https://api.football-data.org/v4/matches?dateFrom={dateStr}&dateTo={dateStr}", headers, ct);
+        if (doc is null || !doc.RootElement.TryGetProperty("matches", out var matches) || matches.ValueKind != JsonValueKind.Array)
+            return [];
+
+        var list = new List<MatchDto>();
+        foreach (var m in matches.EnumerateArray().Take(80))
+        {
+            var id = m.GetProperty("id").GetInt32();
+            var homeName = m.GetProperty("homeTeam").GetProperty("name").GetString() ?? "Home";
+            var awayName = m.GetProperty("awayTeam").GetProperty("name").GetString() ?? "Away";
+            var country = m.TryGetProperty("area", out var aEl) && aEl.TryGetProperty("name", out var an) ? an.GetString() ?? "Europe" : "Europe";
+            string? refName = null;
+            if (m.TryGetProperty("referees", out var rArr) && rArr.GetArrayLength() > 0)
+                refName = rArr[0].TryGetProperty("name", out var rn) ? rn.GetString() : null;
+            var rng = new DeterministicRng($"fdorg-{id}");
+            var opps = new[] { homeName, awayName };
+
+            list.Add(new MatchDto(
+                Id: $"fdorg-{id}", Sport: "football",
+                League: m.TryGetProperty("competition", out var cmp) && cmp.TryGetProperty("name", out var cn) ? cn.GetString() ?? "Competition" : "Competition",
+                LeagueSlug: "fdorg", Country: country, Flag: DataCatalog.GetFlag(country), Tier: "Div 1",
+                Date: dateStr, Time: FormatTime(m.TryGetProperty("utcDate", out var ud) ? ud.GetString() : null),
+                Status: "upcoming", Minute: null, Score: null, Venue: $"{homeName} Stadium",
+                Home: DataCatalog.BuildFootballTeam(homeName, 76 + rng.NextInt(14), opps, dateStr, rng),
+                Away: DataCatalog.BuildFootballTeam(awayName, 75 + rng.NextInt(14), opps, dateStr, rng),
+                Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
+                H2h: DataCatalog.BuildH2h(homeName, awayName, "football", rng),
+                Origin: new OriginDto("LIVE", "Football-Data.org v4", "Modeled Last-5 splits", refName is not null ? "Referee name LIVE from Football-Data.org" : "Referee TBA")
+            ));
+        }
+        return list;
+    }
+}

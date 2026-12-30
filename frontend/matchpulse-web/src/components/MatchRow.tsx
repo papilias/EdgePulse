@@ -1,0 +1,138 @@
+import type { Lang, MatchWithPredictionDto } from "../types";
+
+interface Props {
+  item: MatchWithPredictionDto;
+  lang: Lang;
+  starred: boolean;
+  onOpen: (matchId: string, tab?: "predictions" | "referee") => void;
+  onToggleSlip: (item: MatchWithPredictionDto) => void;
+}
+
+function FormDots({ form }: { form: string[] }) {
+  return (
+    <span className="form-dots">
+      {form.slice(-5).map((r, i) => (
+        <span key={i} className={`form-dot f-${r.toLowerCase()}`}>
+          {r}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
+  const { match: m, prediction: p } = item;
+  const isFb = m.sport === "football";
+  const hPct = Math.round(p.homeProb * 100);
+  const dPct = isFb ? Math.round(p.drawProb * 100) : 0;
+  const aPct = Math.max(0, 100 - hPct - dPct);
+
+  const alertLabel: Record<string, string> = {
+    cards: "ALERT ΚΑΡΤΕΣ",
+    fouls: "ALERT ΦΑΟΥΛ",
+    pen: "ALERT ΠΕΝΑΛΤΙ",
+    totals: "ALERT OVER"
+  };
+
+  return (
+    <div className="match-row" onClick={() => onOpen(m.id, "predictions")}>
+      <div className="match-time-col">
+        <span className="match-clock">{m.time}</span>
+        <span className={`match-status-pill st-${m.status}`}>
+          {m.status === "live" ? `● ${m.minute ?? "LIVE"}` : m.status === "finished" ? "FT" : lang === "el" ? "ΠΡΟΣΕΧΩΣ" : "PRE"}
+        </span>
+        <span className={`origin-mini ${m.origin.mode === "LIVE" ? "live" : ""}`}>{m.origin.mode}</span>
+      </div>
+
+      <div className="match-teams-col">
+        <div className="team-line">
+          <div className="team-name-wrap">
+            <span className="team-badge" style={{ background: m.home.color }}>{m.home.shortName}</span>
+            <span className="team-name">{m.home.name}</span>
+          </div>
+          <div className="team-right">
+            <FormDots form={m.home.form} />
+            <span className="team-score">{m.score ? m.score.home : "—"}</span>
+          </div>
+        </div>
+        <div className="team-line">
+          <div className="team-name-wrap">
+            <span className="team-badge" style={{ background: m.away.color }}>{m.away.shortName}</span>
+            <span className="team-name">{m.away.name}</span>
+          </div>
+          <div className="team-right">
+            <FormDots form={m.away.form} />
+            <span className="team-score">{m.score ? m.score.away : "—"}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="match-prob-col">
+        <div className="prob-labels">
+          <span>1 <strong>{hPct}%</strong></span>
+          {isFb ? <span>X <strong>{dPct}%</strong></span> : <span style={{ color: "var(--text-muted)" }}>ML</span>}
+          <span>2 <strong>{aPct}%</strong></span>
+        </div>
+        <div className="prob-bar">
+          <div className="pb-home" style={{ width: `${hPct}%` }} />
+          {isFb && <div className="pb-draw" style={{ width: `${dPct}%` }} />}
+          <div className="pb-away" style={{ width: `${aPct}%` }} />
+        </div>
+        <div className="proj-score-line">
+          <span>{isFb ? "xG" : "Proj"}: {p.expectedHome} - {p.expectedAway}</span>
+          <span>{isFb ? `O2.5 ${Math.round(p.over25 * 100)}%` : `Tot ${p.expectedTotal}`}</span>
+        </div>
+      </div>
+
+      <div className="match-pred-col">
+        <div className={`pick-badge ${p.bestPick.confidence >= 70 ? "high" : ""}`}>
+          <span>{p.bestPick.shortLabel}</span>
+          <span className="pick-conf">{p.bestPick.confidence}%</span>
+        </div>
+        <div className="pick-meta">
+          <span>@{p.bestPick.fairOdd.toFixed(2)}</span>
+          <span>{isFb ? `GG ${Math.round(p.bttsYes * 100)}%` : p.spreadLine}</span>
+        </div>
+      </div>
+
+      <div className="match-ref-col">
+        <div className="ref-name-line" title={m.referee.name}>
+          <span style={{ color: "var(--amber)" }}>●</span>
+          <span>{m.referee.name}</span>
+        </div>
+        <div className="ref-stats-line">
+          {isFb ? (
+            <>
+              <span className="card-chip"><span className="yc-icon" />{m.referee.yellowPerGame}</span>
+              <span className="card-chip"><span className="rc-icon" />{m.referee.redPerGame}</span>
+              <span className="card-chip">F:{m.referee.foulsPerGame}</span>
+            </>
+          ) : (
+            <>
+              <span className="card-chip">F:{m.referee.foulsPerGame}</span>
+              <span className="card-chip">FT:{m.referee.ftPerGame}</span>
+              <span className="card-chip">{m.referee.totalPointsImpact >= 0 ? "+" : ""}{m.referee.totalPointsImpact} pts</span>
+            </>
+          )}
+          {p.refAlert && <span className="ref-alert-tag">{alertLabel[p.refAlert] ?? p.refAlert}</span>}
+        </div>
+      </div>
+
+      <div className="match-actions-col">
+        <button
+          className={`star-btn ${starred ? "active" : ""}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleSlip(item);
+          }}
+          title={starred ? "Remove from slip" : "Add to slip"}
+        >
+          ★
+        </button>
+        <button className="icon-btn" style={{ width: 30, height: 30, fontSize: 13 }} aria-label="Open details">
+          ›
+        </button>
+      </div>
+    </div>
+  );
+}

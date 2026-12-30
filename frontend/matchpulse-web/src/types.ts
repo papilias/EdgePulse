@@ -1,0 +1,253 @@
+export type Lang = "el" | "en";
+export type Sport = "football" | "nba" | "euroleague";
+export type TabId = "all" | "football" | "nba" | "euroleague" | "picks" | "referees";
+
+export interface ScoreDto {
+  home: number;
+  away: number;
+}
+
+export interface OriginDto {
+  mode: string;
+  fixtureSource: string;
+  statsSource: string;
+  refereeSource: string;
+}
+
+export interface RecentGameDto {
+  date: string;
+  opponent: string;
+  venue: string;
+  gf: number;
+  ga: number;
+  score: string;
+  result: string;
+  xg?: number;
+  xga?: number;
+  shots?: number;
+  sot?: number;
+  corners?: number;
+  yc?: number;
+  rc?: number;
+  fouls?: number;
+  poss?: number;
+  reb?: number;
+  ast?: number;
+  tov?: number;
+  fta?: number;
+  fgPct?: number;
+  tpPct?: number;
+}
+
+export interface TeamStatsDto {
+  name: string;
+  shortName: string;
+  color: string;
+  strength: number;
+  form: string[];
+  pointsPerGame: number;
+  goalsForAvg: number;
+  goalsAgainstAvg: number;
+  xgForAvg: number;
+  xgAgainstAvg: number;
+  shotsAvg: number;
+  sotAvg: number;
+  cornersForAvg: number;
+  cornersAgainstAvg: number;
+  yellowAvg: number;
+  redAvg: number;
+  foulsAvg: number;
+  possessionAvg: number;
+  over25Pct: number;
+  bttsPct: number;
+  cleanSheetPct: number;
+  ppg: number;
+  oppPpg: number;
+  ortg: number;
+  drtg: number;
+  netRtg: number;
+  pace: number;
+  rebAvg: number;
+  astAvg: number;
+  tovAvg: number;
+  ftaAvg: number;
+  fgPctAvg: number;
+  threePctAvg: number;
+  restDays: number;
+  isB2B: boolean;
+  overRatePct: number;
+  last5?: RecentGameDto[];
+}
+
+export interface RefRecentGameDto {
+  date: string;
+  fixture: string;
+  score: string;
+  fouls: number;
+  yellows?: number;
+  reds?: number;
+  penalties?: number;
+  fts?: number;
+  techs?: number;
+  totalPts?: number;
+}
+
+export interface RefereeDto {
+  name: string;
+  country: string;
+  role: string;
+  gamesOfficiated: number;
+  foulsPerGame: number;
+  homeWinPct: number;
+  strictness: number;
+  isEstimated: boolean;
+  statsEstimated: boolean;
+  recentGames: RefRecentGameDto[];
+  assistants?: string[];
+  fourthOfficial?: string;
+  varOfficial?: string;
+  yellowPerGame: number;
+  redPerGame: number;
+  penaltiesPerGame: number;
+  leagueAvgYellow: number;
+  drawPct: number;
+  awayWinPct: number;
+  over25Pct: number;
+  bttsPct: number;
+  crew?: string[];
+  ftPerGame: number;
+  techPerGame: number;
+  totalPointsImpact: number;
+  overPct: number;
+  leagueAvgFouls: number;
+}
+
+export interface H2hDto {
+  date: string;
+  venue: string;
+  homeScore: number;
+  awayScore: number;
+  cardsOrFouls: number;
+}
+
+export interface MatchDto {
+  id: string;
+  sport: Sport;
+  league: string;
+  leagueSlug: string;
+  country: string;
+  flag: string;
+  tier: string;
+  date: string;
+  time: string;
+  status: "live" | "upcoming" | "finished";
+  minute?: string;
+  score?: ScoreDto;
+  venue: string;
+  home: TeamStatsDto;
+  away: TeamStatsDto;
+  referee: RefereeDto;
+  h2h: H2hDto[];
+  origin: OriginDto;
+}
+
+export interface FairOddsDto {
+  home: number;
+  draw?: number | null;
+  away: number;
+}
+
+export interface BestPickDto {
+  category: string;
+  label: string;
+  shortLabel: string;
+  prob: number;
+  confidence: number;
+  fairOdd: number;
+  reason: string;
+}
+
+export interface ScoreProbDto {
+  score: string;
+  h: number;
+  a: number;
+  p: number;
+}
+
+export interface QuarterProjDto {
+  q: string;
+  home: number;
+  away: number;
+}
+
+export interface PredictionDto {
+  sport: Sport;
+  expectedHome: number;
+  expectedAway: number;
+  expectedTotal: number;
+  homeProb: number;
+  drawProb: number;
+  awayProb: number;
+  fairOdds: FairOddsDto;
+  bestPick: BestPickDto;
+  refAlert?: string;
+  over15: number;
+  over25: number;
+  over35: number;
+  bttsYes: number;
+  bttsNo: number;
+  expCorners: number;
+  over95CornersProb: number;
+  expYellows: number;
+  over45CardsProb: number;
+  expFouls: number;
+  penProb: number;
+  ahLine?: string;
+  topScores?: ScoreProbDto[];
+  matrix?: number[][];
+  margin: number;
+  marketLine: number;
+  spreadLine?: string;
+  overTotalProb: number;
+  underTotalProb: number;
+  expFts: number;
+  quarters?: QuarterProjDto[];
+}
+
+export interface MatchWithPredictionDto {
+  match: MatchDto;
+  prediction: PredictionDto;
+}
+
+export interface ProviderDiagnosticDto {
+  name: string;
+  status: string;
+  count: number;
+  ms: number;
+  detail: string;
+}
+
+export interface SlateResponseDto {
+  date: string;
+  mode: string;
+  syncedAt: string;
+  diagnostics: ProviderDiagnosticDto[];
+  items: MatchWithPredictionDto[];
+}
+
+export interface ProviderSettings {
+  apiFootballKey: string;
+  footballDataKey: string;
+  euroSeason: string;
+  useFallback: boolean;
+}
+
+export interface SlipItem {
+  id: string;
+  matchup: string;
+  league: string;
+  pick: string;
+  fairOdd: number;
+  confidence: number;
+  refNote: string;
+}
