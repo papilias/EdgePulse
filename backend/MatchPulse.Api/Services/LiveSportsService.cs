@@ -89,7 +89,16 @@ public sealed partial class LiveSportsService(
         }
 
         var soccerTask = !string.IsNullOrWhiteSpace(apiFootballKey)
-            ? RunProvider("API-Football v3", () => FetchApiFootballAsync(dateStr, apiFootballKey, ct))
+            ? RunProvider("API-Football v3", async () =>
+            {
+                var res = await FetchApiFootballAsync(dateStr, apiFootballKey, ct);
+                if (res.Count == 0)
+                {
+                    // Auto-fallback to unlimited free ESPN Soccer when API-Football daily quota is exhausted
+                    return await FetchEspnSoccerAsync(dateStr, ymd, ct);
+                }
+                return res;
+            })
             : RunProvider("ESPN Soccer Global", () => FetchEspnSoccerAsync(dateStr, ymd, ct));
 
         var nbaTask = RunProvider("ESPN NBA", () => FetchEspnNbaAsync(dateStr, ymd, ct));
