@@ -209,14 +209,17 @@ public sealed partial class LiveSportsService(
                     refName = offs[0].TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
             }
 
+            var hLogo = homeEl.TryGetProperty("team", out var htL) && htL.TryGetProperty("logo", out var hl) ? hl.GetString() : null;
+            var aLogo = awayEl.TryGetProperty("team", out var atL) && atL.TryGetProperty("logo", out var al) ? al.GetString() : null;
+
             list.Add(new MatchDto(
                 Id: $"espn-fb-{id}", Sport: "football", League: lMeta.Name, LeagueSlug: lMeta.Slug,
                 Country: lMeta.Country, Flag: lMeta.Flag, Tier: lMeta.Tier,
                 Date: dateStr, Time: FormatTime(rawDate),
                 Status: status, Minute: status == "live" ? (string.IsNullOrWhiteSpace(stClock) ? "LIVE" : stClock) : null, Score: score,
                 Venue: venueName,
-                Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),
-                Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng),
+                Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng) with { LogoUrl = hLogo },
+                Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng) with { LogoUrl = aLogo },
                 Referee: DataCatalog.BuildFootballRef(refName ?? "TBA (Model Ref Estimate)", lMeta.Country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
                 H2h: [],
                 Origin: new OriginDto("LIVE", $"ESPN Soccer API ({lMeta.Slug})", "Modeled Last-5 splits", refName is not null ? "Official name LIVE from ESPN; historical card averages modeled" : "Official TBA — baseline profile")
