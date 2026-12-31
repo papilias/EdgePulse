@@ -28,9 +28,10 @@ interface Props {
 }
 
 function FormDots({ form }: { form: string[] }) {
+  // Display oldest on the left -> newest on the right
   return (
-    <span className="form-dots">
-      {form.slice(-5).map((r, i) => (
+    <span className="form-dots" title="Παλαιότερο → Νεότερο">
+      {[...form].slice(0, 5).reverse().map((r, i) => (
         <span key={i} className={`form-dot f-${r.toLowerCase()}`}>
           {r}
         </span>
