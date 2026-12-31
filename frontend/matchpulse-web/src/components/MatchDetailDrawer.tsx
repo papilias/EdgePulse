@@ -357,44 +357,56 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
           )}
           {tab === "predictions" && (
             <>
-              <div className="callout callout-info">
-                <div><strong>1. {t(lang, "bestPick")}:</strong> {pred.bestPick.label} ({pred.bestPick.confidence}%, @{pred.bestPick.fairOdd.toFixed(2)}) — {pred.bestPick.reason}</div>
-                {(() => {
-                  // Optional 2nd strong pick (combo / secondary market) inside the same recommendations box
-                  const hasReal = !isFb || (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || Boolean(item.marketOdds);
-                  if (!hasReal) return null;
-                  let comboLabel = "";
-                  let comboProb = 0;
-                  if (isFb) {
-                    const leg1 = pred.homeProb >= 0.50 ? { label: `1 (${m.home.shortName})`, p: pred.homeProb }
-                      : pred.awayProb >= 0.50 ? { label: `2 (${m.away.shortName})`, p: pred.awayProb }
-                      : { label: "1X", p: pred.homeProb + pred.drawProb };
-                    const refReal = !m.referee.isEstimated && !m.referee.statsEstimated;
-                    const leg2 = pred.over15 >= 0.70 ? { label: "Over 1.5", p: pred.over15 }
-                      : pred.bttsYes >= 0.56 ? { label: "GG", p: pred.bttsYes }
-                      : (refReal && pred.over45CardsProb >= 0.56) ? { label: lang === "el" ? "Over 4.5 Κάρτες" : "Over 4.5 Cards", p: pred.over45CardsProb }
-                      : { label: lang === "el" ? "Over 9.5 Κόρνερ" : "Over 9.5 Corners", p: pred.over95CornersProb };
-                    comboLabel = `${leg1.label} & ${leg2.label}`;
-                    comboProb = Math.min(0.85, leg1.p * leg2.p * 1.06);
-                  } else {
-                    const leg1 = pred.homeProb >= pred.awayProb
-                      ? { label: `ML ${m.home.shortName}`, p: pred.homeProb }
-                      : { label: `ML ${m.away.shortName}`, p: pred.awayProb };
-                    const leg2 = pred.overTotalProb >= pred.underTotalProb
-                      ? { label: `Over ${pred.marketLine}`, p: pred.overTotalProb }
-                      : { label: `Under ${pred.marketLine}`, p: pred.underTotalProb };
-                    comboLabel = `${leg1.label} & ${leg2.label}`;
-                    comboProb = leg1.p * leg2.p;
-                  }
-                  const comboOdd = Math.round((1 / Math.max(0.12, comboProb)) * 100) / 100;
+              {(() => {
+                const hasReal = !isFb || (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || Boolean(item.marketOdds);
+                if (!hasReal) {
                   return (
-                    <div style={{ marginTop: 6, color: "var(--text-secondary)" }}>
-                      <strong style={{ color: "var(--primary-glow)" }}>2. {lang === "el" ? "Δεύτερη Πρόταση (Combo)" : "2nd Pick (Combo)"}:</strong>{" "}
-                      {comboLabel} ({Math.round(comboProb * 100)}%, @{comboOdd.toFixed(2)})
+                    <div className="callout callout-info" style={{ borderColor: "rgba(148,163,184,0.35)", background: "rgba(148,163,184,0.08)" }}>
+                      <strong>{lang === "el" ? "Αναμονή στατιστικών:" : "Awaiting real stats:"}</strong>{" "}
+                      {lang === "el"
+                        ? "Δεν υπάρχουν ακόμα πραγματικά Last-5 ή αποδόσεις αγοράς για αυτόν τον αγώνα, οπότε δεν εμφανίζεται τεχνητή πρόταση."
+                        : "Real Last-5 or market odds are not yet available for this fixture, so no placeholder pick is shown."}
                     </div>
                   );
-                })()}
-              </div>
+                }
+                return (
+                  <div className="callout callout-info">
+                    <div><strong>1. {t(lang, "bestPick")}:</strong> {pred.bestPick.label} ({pred.bestPick.confidence}%, @{pred.bestPick.fairOdd.toFixed(2)}) — {pred.bestPick.reason}</div>
+                    {(() => {
+                      let comboLabel = "";
+                      let comboProb = 0;
+                      if (isFb) {
+                        const leg1 = pred.homeProb >= 0.50 ? { label: `1 (${m.home.shortName})`, p: pred.homeProb }
+                          : pred.awayProb >= 0.50 ? { label: `2 (${m.away.shortName})`, p: pred.awayProb }
+                          : { label: "1X", p: pred.homeProb + pred.drawProb };
+                        const refReal = !m.referee.isEstimated && !m.referee.statsEstimated;
+                        const leg2 = pred.over15 >= 0.70 ? { label: "Over 1.5", p: pred.over15 }
+                          : pred.bttsYes >= 0.56 ? { label: "GG", p: pred.bttsYes }
+                          : (refReal && pred.over45CardsProb >= 0.56) ? { label: lang === "el" ? "Over 4.5 Κάρτες" : "Over 4.5 Cards", p: pred.over45CardsProb }
+                          : { label: lang === "el" ? "Over 9.5 Κόρνερ" : "Over 9.5 Corners", p: pred.over95CornersProb };
+                        comboLabel = `${leg1.label} & ${leg2.label}`;
+                        comboProb = Math.min(0.85, leg1.p * leg2.p * 1.06);
+                      } else {
+                        const leg1 = pred.homeProb >= pred.awayProb
+                          ? { label: `ML ${m.home.shortName}`, p: pred.homeProb }
+                          : { label: `ML ${m.away.shortName}`, p: pred.awayProb };
+                        const leg2 = pred.overTotalProb >= pred.underTotalProb
+                          ? { label: `Over ${pred.marketLine}`, p: pred.overTotalProb }
+                          : { label: `Under ${pred.marketLine}`, p: pred.underTotalProb };
+                        comboLabel = `${leg1.label} & ${leg2.label}`;
+                        comboProb = leg1.p * leg2.p;
+                      }
+                      const comboOdd = Math.round((1 / Math.max(0.12, comboProb)) * 100) / 100;
+                      return (
+                        <div style={{ marginTop: 6, color: "var(--text-secondary)" }}>
+                          <strong style={{ color: "var(--primary-glow)" }}>2. {lang === "el" ? "Δεύτερη Πρόταση (Combo)" : "2nd Pick (Combo)"}:</strong>{" "}
+                          {comboLabel} ({Math.round(comboProb * 100)}%, @{comboOdd.toFixed(2)})
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+              })()}
 
               {(() => {
                 let funPick: { label: string; odd: number; prob: number } | null = null;
