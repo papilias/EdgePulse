@@ -39,7 +39,7 @@ export default function App() {
     apiFootballKey: "",
     footballDataKey: "",
     euroSeason: "E2026",
-    useFallback: true
+    useFallback: false
   });
 
   const loadData = useCallback(
@@ -82,11 +82,9 @@ export default function App() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter(({ match: m, prediction: p }) => {
-      if (!q) {
-        if (tab === "football" && m.sport !== "football") return false;
-        if (tab === "nba" && m.sport !== "nba") return false;
-        if (tab === "euroleague" && m.sport !== "euroleague") return false;
-      }
+      if (tab === "football" && m.sport !== "football") return false;
+      if (tab === "nba" && m.sport !== "nba") return false;
+      if (tab === "euroleague" && m.sport !== "euroleague") return false;
       if (country !== "all" && m.country !== country) return false;
       if (league !== "all" && m.league !== league) return false;
       if (status !== "all" && m.status !== status) return false;
