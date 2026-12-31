@@ -15,7 +15,8 @@ public sealed class SafeHttpGuard
         "live.euroleague.net",
         "www.thesportsdb.com",
         "v3.football.api-sports.io",
-        "api.football-data.org"
+        "api.football-data.org",
+        "api.the-odds-api.com"
     };
 
     public async Task<(bool Ok, Uri? Uri, string? Error)> ValidateAsync(string? rawUrl, CancellationToken ct)

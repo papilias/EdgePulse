@@ -208,7 +208,26 @@ public sealed record PredictionDto(
     List<QuarterProjDto>? Quarters = null
 );
 
-public sealed record MatchWithPredictionDto(MatchDto Match, PredictionDto Prediction);
+public sealed record MarketOddsDto(
+    double? HomeOdd,
+    double? DrawOdd,
+    double? AwayOdd,
+    string? BestHomeBook,
+    string? BestAwayBook,
+    double? TotalLine,
+    double? OverOdd,
+    double? UnderOdd,
+    int BookmakerCount,
+    double? BestValuePct,
+    string? BestValueSide,
+    string UpdatedAt
+);
+
+public sealed record MatchWithPredictionDto(
+    MatchDto Match,
+    PredictionDto Prediction,
+    MarketOddsDto? MarketOdds = null
+);
 
 public sealed record ProviderDiagnosticDto(string Name, string Status, int Count, int Ms, string Detail);
 

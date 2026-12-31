@@ -6,6 +6,7 @@ namespace MatchPulse.Api.Services;
 
 public sealed class MatchAggregatorService(
     LiveSportsService liveSports,
+    OddsService oddsService,
     PredictionEngine predictor,
     IMemoryCache cache,
     IConfiguration config)
@@ -61,11 +62,24 @@ public sealed class MatchAggregatorService(
             mode = "DEMO";
         }
 
+        List<OddsService.OddsEvent> oddsEvents = [];
+        if (forceLive)
+        {
+            var (oe, oddsDiag) = await oddsService.GetUpcomingOddsAsync(ct);
+            oddsEvents = oe;
+            if (oddsDiag is not null) diagnostics.Add(oddsDiag);
+        }
+
         var items = matches
             .OrderBy(m => m.Sport == "football" ? 0 : m.Sport == "nba" ? 1 : 2)
             .ThenBy(m => GetLeaguePriority(m))
             .ThenBy(m => m.Time, StringComparer.Ordinal)
-            .Select(m => new MatchWithPredictionDto(m, predictor.Compute(m, lang: lang)))
+            .Select(m =>
+            {
+                var pred = predictor.Compute(m, lang: lang);
+                var marketOdds = OddsService.MatchOdds(m, pred, oddsEvents);
+                return new MatchWithPredictionDto(m, pred, marketOdds);
+            })
             .ToList();
         var response = new SlateResponseDto(
             Date: dateStr,

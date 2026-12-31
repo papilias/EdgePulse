@@ -214,9 +214,25 @@ export interface PredictionDto {
   quarters?: QuarterProjDto[];
 }
 
+export interface MarketOddsDto {
+  homeOdd?: number;
+  drawOdd?: number;
+  awayOdd?: number;
+  bestHomeBook?: string;
+  bestAwayBook?: string;
+  totalLine?: number;
+  overOdd?: number;
+  underOdd?: number;
+  bookmakerCount: number;
+  bestValuePct?: number;
+  bestValueSide?: string;
+  updatedAt: string;
+}
+
 export interface MatchWithPredictionDto {
   match: MatchDto;
   prediction: PredictionDto;
+  marketOdds?: MarketOddsDto;
 }
 
 export interface ProviderDiagnosticDto {

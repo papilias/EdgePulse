@@ -96,6 +96,24 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
           <span>@{p.bestPick.fairOdd.toFixed(2)}</span>
           <span>{isFb ? `GG ${Math.round(p.bttsYes * 100)}%` : p.spreadLine}</span>
         </div>
+        {item.marketOdds && (item.marketOdds.homeOdd || item.marketOdds.awayOdd) && (
+          <div className="pick-meta" style={{ marginTop: 3, gap: 6, flexWrap: "wrap" }}>
+            <span title={`Market odds (${item.marketOdds.bookmakerCount} books)`} style={{ color: "var(--text-secondary)" }}>
+              Mkt: {item.marketOdds.homeOdd?.toFixed(2) ?? "—"}
+              {isFb && item.marketOdds.drawOdd ? ` / ${item.marketOdds.drawOdd.toFixed(2)}` : ""}
+              {` / ${item.marketOdds.awayOdd?.toFixed(2) ?? "—"}`}
+            </span>
+            {item.marketOdds.bestValuePct !== undefined && item.marketOdds.bestValuePct >= 5 && (
+              <span
+                className="ref-alert-tag"
+                style={{ background: "rgba(16,185,129,0.18)", color: "#34d399", borderColor: "rgba(16,185,129,0.4)" }}
+                title="Model fair odd vs best market odd (+EV)"
+              >
+                +{item.marketOdds.bestValuePct.toFixed(1)}% EV ({item.marketOdds.bestValueSide})
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="match-ref-col">

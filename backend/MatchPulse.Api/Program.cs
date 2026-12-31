@@ -99,6 +99,7 @@ builder.Services.AddHsts(options =>
 
 builder.Services.AddSingleton<PredictionEngine>();
 builder.Services.AddSingleton<SafeHttpGuard>();
+builder.Services.AddScoped<OddsService>();
 builder.Services.AddScoped<LiveSportsService>();
 builder.Services.AddScoped<MatchAggregatorService>();
 
