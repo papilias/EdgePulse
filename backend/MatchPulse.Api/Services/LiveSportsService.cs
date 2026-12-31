@@ -252,17 +252,102 @@ public sealed partial class LiveSportsService(
         if (doc is null || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
             return [];
 
-        var list = new List<MatchDto>();
+        var allGames = new List<(string Date, string Home, string Away, int HScore, int AScore, bool Played, JsonElement Raw)>();
         foreach (var g in data.EnumerateArray())
         {
             var gDate = g.TryGetProperty("date", out var gd) ? gd.GetString() ?? "" : "";
+            var homeName = g.TryGetProperty("local", out var loc) && loc.TryGetProperty("club", out var lc) && lc.TryGetProperty("name", out var hn) ? hn.GetString() ?? "Home BC" : "Home BC";
+            var awayName = g.TryGetProperty("road", out var rd) && rd.TryGetProperty("club", out var rc) && rc.TryGetProperty("name", out var an) ? an.GetString() ?? "Away BC" : "Away BC";
+            var played = g.TryGetProperty("played", out var pl) && pl.GetBoolean();
+            var hSc = g.TryGetProperty("local", out var l2) && l2.TryGetProperty("score", out var ls) && ls.ValueKind == JsonValueKind.Number ? ls.GetInt32() : 0;
+            var aSc = g.TryGetProperty("road", out var r2) && r2.TryGetProperty("score", out var rs) && rs.ValueKind == JsonValueKind.Number ? rs.GetInt32() : 0;
+            allGames.Add((gDate, homeName, awayName, hSc, aSc, played, g));
+        }
+
+        var playedBefore = allGames
+            .Where(x => x.Played && x.HScore > 0 && x.AScore > 0 && string.Compare(x.Date, dateStr, StringComparison.Ordinal) < 0)
+            .OrderByDescending(x => x.Date, StringComparer.Ordinal)
+            .ToList();
+
+        TeamStatsDto BuildRealEuroTeam(string teamName, DeterministicRng rng, string[] fallbackOpps)
+        {
+            var teamGames = playedBefore.Where(x =>
+                string.Equals(x.Home, teamName, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(x.Away, teamName, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            if (teamGames.Count == 0)
+                return DataCatalog.BuildBasketballTeam(teamName, 80, "euroleague", fallbackOpps, dateStr, rng);
+
+            int wins = 0;
+            double totalPf = 0, totalPa = 0;
+            foreach (var tg in teamGames)
+            {
+                var isHome = string.Equals(tg.Home, teamName, StringComparison.OrdinalIgnoreCase);
+                var pf = isHome ? tg.HScore : tg.AScore;
+                var pa = isHome ? tg.AScore : tg.HScore;
+                if (pf > pa) wins++;
+                totalPf += pf;
+                totalPa += pa;
+            }
+
+            var last5Games = teamGames.Take(5).ToList();
+            var winPct = (double)wins / teamGames.Count;
+            var netDiff = (totalPf - totalPa) / teamGames.Count;
+            var last5Wins = last5Games.Count(tg =>
+            {
+                var isHome = string.Equals(tg.Home, teamName, StringComparison.OrdinalIgnoreCase);
+                return isHome ? tg.HScore > tg.AScore : tg.AScore > tg.HScore;
+            });
+            var last5Pct = (double)last5Wins / last5Games.Count;
+
+            var ppg = Math.Round(last5Games.Average(tg => string.Equals(tg.Home, teamName, StringComparison.OrdinalIgnoreCase) ? tg.HScore : tg.AScore), 1);
+            var oppPpg = Math.Round(last5Games.Average(tg => string.Equals(tg.Home, teamName, StringComparison.OrdinalIgnoreCase) ? tg.AScore : tg.HScore), 1);
+            const double pace = 71.0;
+            var ortg = Math.Round((ppg / pace) * 100.0, 1);
+            var drtg = Math.Round((oppPpg / pace) * 100.0, 1);
+            var strength = Math.Clamp((int)Math.Round(70 + winPct * 16 + netDiff * 0.65 + (last5Pct - 0.5) * 6), 65, 96);
+
+            var form = last5Games.Select(tg =>
+            {
+                var isHome = string.Equals(tg.Home, teamName, StringComparison.OrdinalIgnoreCase);
+                return (isHome ? tg.HScore > tg.AScore : tg.AScore > tg.HScore) ? "W" : "L";
+            }).ToList();
+
+            var last5 = last5Games.Select(tg =>
+            {
+                var isHome = string.Equals(tg.Home, teamName, StringComparison.OrdinalIgnoreCase);
+                var pf = isHome ? tg.HScore : tg.AScore;
+                var pa = isHome ? tg.AScore : tg.HScore;
+                var opp = isHome ? tg.Away : tg.Home;
+                var d = tg.Date.Length >= 10 ? tg.Date[..10] : dateStr;
+                return new RecentGameDto(
+                    Date: d, Opponent: opp, Venue: isHome ? "H" : "A",
+                    Gf: pf, Ga: pa, Score: $"{pf}-{pa}", Result: pf > pa ? "W" : "L"
+                );
+            }).ToList();
+
+            var overCount = last5Games.Count(tg => tg.HScore + tg.AScore >= 161);
+            return new TeamStatsDto(
+                Name: teamName, ShortName: DataCatalog.Abbr(teamName), Color: DataCatalog.GetColor(teamName),
+                Strength: strength, Form: form, FoulsAvg: 20.5,
+                Ppg: ppg, OppPpg: oppPpg, Ortg: ortg, Drtg: drtg, NetRtg: Math.Round(ortg - drtg, 1), Pace: pace,
+                RestDays: 3, IsB2B: false, OverRatePct: (int)Math.Round((double)overCount / last5Games.Count * 100),
+                Last5: last5
+            );
+        }
+
+        var list = new List<MatchDto>();
+        foreach (var ag in allGames)
+        {
+            var g = ag.Raw;
+            var gDate = ag.Date;
             if (!gDate.StartsWith(dateStr, StringComparison.Ordinal)) continue;
 
             var code = g.TryGetProperty("gameCode", out var gc) ? gc.GetInt32() : 0;
-            var homeName = g.TryGetProperty("local", out var loc) && loc.TryGetProperty("club", out var lc) && lc.TryGetProperty("name", out var hn) ? hn.GetString() ?? "Home BC" : "Home BC";
-            var awayName = g.TryGetProperty("road", out var rd) && rd.TryGetProperty("club", out var rc) && rc.TryGetProperty("name", out var an) ? an.GetString() ?? "Away BC" : "Away BC";
+            var homeName = ag.Home;
+            var awayName = ag.Away;
             var venueName = g.TryGetProperty("venue", out var vEl) && vEl.TryGetProperty("name", out var vn) && !string.IsNullOrWhiteSpace(vn.GetString()) ? vn.GetString()! : $"{homeName} Arena";
-            var played = g.TryGetProperty("played", out var pl) && pl.GetBoolean();
+            var played = ag.Played;
             var rng = new DeterministicRng($"el-{season}-{code}");
             var opps = new[] { homeName, awayName };
             var refNames = new List<string>();
@@ -286,18 +371,34 @@ public sealed partial class LiveSportsService(
                 }
             }
 
+            var realH2h = playedBefore
+                .Where(x =>
+                    (string.Equals(x.Home, homeName, StringComparison.OrdinalIgnoreCase) && string.Equals(x.Away, awayName, StringComparison.OrdinalIgnoreCase)) ||
+                    (string.Equals(x.Home, awayName, StringComparison.OrdinalIgnoreCase) && string.Equals(x.Away, homeName, StringComparison.OrdinalIgnoreCase)))
+                .Take(4)
+                .Select(x => new H2hDto(
+                    Date: x.Date.Length >= 10 ? x.Date[..10] : dateStr,
+                    Venue: x.Home,
+                    HomeScore: x.HScore,
+                    AwayScore: x.AScore,
+                    CardsOrFouls: 41
+                ))
+                .ToList();
+
             var gUtcDate = g.TryGetProperty("utcDate", out var gud) && !string.IsNullOrWhiteSpace(gud.GetString()) ? gud.GetString() : gDate;
 
             list.Add(new MatchDto(
                 Id: $"el-{season}-{code}", Sport: "euroleague", League: "EuroLeague", LeagueSlug: "euroleague",
                 Country: "Europe", Flag: "🇪🇺", Tier: "EL", Date: dateStr, Time: FormatTime(gUtcDate),
                 Status: played ? "finished" : "upcoming",
-                Minute: null, Score: null, Venue: venueName,
-                Home: DataCatalog.BuildBasketballTeam(homeName, 80 + rng.NextInt(10), "euroleague", opps, dateStr, rng),
-                Away: DataCatalog.BuildBasketballTeam(awayName, 79 + rng.NextInt(10), "euroleague", opps, dateStr, rng),
+                Minute: null,
+                Score: played && ag.HScore > 0 ? new ScoreDto(ag.HScore, ag.AScore) : null,
+                Venue: venueName,
+                Home: BuildRealEuroTeam(homeName, rng, opps),
+                Away: BuildRealEuroTeam(awayName, rng, opps),
                 Referee: DataCatalog.BuildBasketballRef(refNames.FirstOrDefault() ?? "EuroLeague Crew TBA", "Europe", "euroleague", dateStr, rng, crew: refNames.Skip(1).Take(2).ToList(), isEstimated: refNames.Count == 0, statsEstimated: true),
-                H2h: DataCatalog.BuildH2h(homeName, awayName, "euroleague", rng),
-                Origin: new OriginDto("LIVE", $"EuroLeague API v2 ({season})", "Modeled Last-5 Efficiency", refNames.Count > 0 ? "Crew names LIVE from EuroLeague API" : "Crew TBA")
+                H2h: realH2h.Count > 0 ? realH2h : DataCatalog.BuildH2h(homeName, awayName, "euroleague", rng),
+                Origin: new OriginDto("LIVE", $"EuroLeague API v2 ({season})", "REAL Last-5 & Season Results (EuroLeague v2)", refNames.Count > 0 ? "Crew names LIVE from EuroLeague API" : "Crew TBA")
             ));
         }
         return list;

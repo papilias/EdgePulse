@@ -82,14 +82,16 @@ export default function App() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter(({ match: m, prediction: p }) => {
-      if (tab === "football" && m.sport !== "football") return false;
-      if (tab === "nba" && m.sport !== "nba") return false;
-      if (tab === "euroleague" && m.sport !== "euroleague") return false;
+      if (!q) {
+        if (tab === "football" && m.sport !== "football") return false;
+        if (tab === "nba" && m.sport !== "nba") return false;
+        if (tab === "euroleague" && m.sport !== "euroleague") return false;
+      }
       if (country !== "all" && m.country !== country) return false;
       if (league !== "all" && m.league !== league) return false;
       if (status !== "all" && m.status !== status) return false;
       if (market !== "all" && p.bestPick.category !== market) return false;
-      if (q && !`${m.home.name} ${m.away.name} ${m.league} ${m.country} ${m.referee.name}`.toLowerCase().includes(q)) return false;
+      if (q && !`${m.home.name} ${m.home.shortName} ${m.away.name} ${m.away.shortName} ${m.league} ${m.leagueSlug} ${m.country} ${m.tier} ${m.venue} ${m.referee.name}`.toLowerCase().includes(q)) return false;
       return true;
     });
 
@@ -165,13 +167,24 @@ export default function App() {
         </div>
 
         <div className="topbar-center">
-          <div className="search-box">
+          <div className="search-box" style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               type="text"
               placeholder={t(lang, "searchPlaceholder")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            {search && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                style={{ width: 24, height: 24, fontSize: 12, padding: 0 }}
+              >
+                ✕
+              </button>
+            )}
           </div>
         </div>
 
