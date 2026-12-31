@@ -236,7 +236,13 @@ public sealed record MarketOddsDto(
     double? OpeningAwayOdd = null,
     double? HomeDropPct = null,
     double? AwayDropPct = null,
-    List<BookmakerOddDto>? Books = null
+    List<BookmakerOddDto>? Books = null,
+    string? SharpBook = null,
+    double? SharpFairHome = null,
+    double? SharpFairDraw = null,
+    double? SharpFairAway = null,
+    double? SharpEdgePct = null,
+    string? SharpEdgeSide = null
 );
 
 public sealed record MatchWithPredictionDto(

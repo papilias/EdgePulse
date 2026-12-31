@@ -405,6 +405,17 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                       </tr>
                     </thead>
                     <tbody>
+                      {item.marketOdds.sharpBook && (
+                        <tr style={{ background: "rgba(167,139,250,0.08)" }}>
+                          <td><strong style={{ color: "#c4b5fd" }}>No-Vig Fair ({item.marketOdds.sharpBook})</strong></td>
+                          <td style={{ fontFamily: "var(--mono)", color: "#c4b5fd" }}>{item.marketOdds.sharpFairHome?.toFixed(2) ?? "—"}</td>
+                          {isFb && <td style={{ fontFamily: "var(--mono)", color: "#c4b5fd" }}>{item.marketOdds.sharpFairDraw?.toFixed(2) ?? "—"}</td>}
+                          <td style={{ fontFamily: "var(--mono)", color: "#c4b5fd" }}>{item.marketOdds.sharpFairAway?.toFixed(2) ?? "—"}</td>
+                          <td style={{ fontSize: 11, color: "#c4b5fd" }}>
+                            {item.marketOdds.sharpEdgePct !== undefined ? `Edge ${item.marketOdds.sharpEdgePct >= 0 ? "+" : ""}${item.marketOdds.sharpEdgePct}% (${item.marketOdds.sharpEdgeSide})` : "—"}
+                          </td>
+                        </tr>
+                      )}
                       {item.marketOdds.books.map((b) => (
                         <tr key={b.bookmaker}>
                           <td><strong>{b.bookmaker}</strong></td>

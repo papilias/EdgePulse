@@ -313,6 +313,12 @@ export interface MarketOddsDto {
   homeDropPct?: number;
   awayDropPct?: number;
   books?: BookmakerOddDto[];
+  sharpBook?: string;
+  sharpFairHome?: number;
+  sharpFairDraw?: number;
+  sharpFairAway?: number;
+  sharpEdgePct?: number;
+  sharpEdgeSide?: string;
 }
 
 export interface MatchWithPredictionDto {

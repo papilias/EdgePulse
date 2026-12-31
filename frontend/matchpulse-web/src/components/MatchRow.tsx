@@ -125,23 +125,46 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
       </div>
 
       <div className="match-pred-col">
-        <div
-          className={`pick-badge ${p.bestPick.confidence >= 70 ? "high" : ""}`}
-          style={
-            pickWon === true
-              ? { background: "rgba(16,185,129,0.22)", borderColor: "#34d399", color: "#6ee7b7" }
-              : pickWon === false
-                ? { background: "rgba(239,68,68,0.18)", borderColor: "#f87171", color: "#fca5a5" }
-                : undefined
-          }
-        >
-          <span>{pickWon === true ? "✓ " : pickWon === false ? "✗ " : ""}{p.bestPick.shortLabel}</span>
-          <span className="pick-conf">{p.bestPick.confidence}%</span>
-        </div>
-        <div className="pick-meta">
-          <span>@{p.bestPick.fairOdd.toFixed(2)}</span>
-          <span>{isFb ? `GG ${Math.round(p.bttsYes * 100)}%` : p.spreadLine}</span>
-        </div>
+        {isFb && (m.home.last5?.length ?? 0) === 0 && (m.away.last5?.length ?? 0) === 0 && !item.marketOdds ? (
+          <div
+            className="pick-badge"
+            style={{ background: "rgba(30,42,63,0.45)", borderColor: "rgba(148,163,184,0.28)", color: "var(--text-secondary)", borderStyle: "dashed" }}
+          >
+            <span>{lang === "el" ? "Αναμονή στατιστικών" : "Awaiting stats"}</span>
+          </div>
+        ) : (
+          <>
+            <div
+              className={`pick-badge ${p.bestPick.confidence >= 70 ? "high" : ""}`}
+              style={
+                pickWon === true
+                  ? { background: "rgba(16,185,129,0.22)", borderColor: "#34d399", color: "#6ee7b7" }
+                  : pickWon === false
+                    ? { background: "rgba(239,68,68,0.18)", borderColor: "#f87171", color: "#fca5a5" }
+                    : undefined
+              }
+            >
+              <span>{pickWon === true ? "✓ " : pickWon === false ? "✗ " : ""}{p.bestPick.shortLabel}</span>
+              <span className="pick-conf">{p.bestPick.confidence}%</span>
+            </div>
+            <div className="pick-meta">
+              <span>@{p.bestPick.fairOdd.toFixed(2)}</span>
+              {(() => {
+                const mo = item.marketOdds;
+                if (!mo) return <span>{isFb ? `GG ${Math.round(p.bttsYes * 100)}%` : p.spreadLine}</span>;
+                const lbl = p.bestPick.shortLabel.toUpperCase();
+                const bookieOdd = lbl.startsWith("1") || lbl.startsWith(`ML ${m.home.shortName.toUpperCase()}`) ? mo.homeOdd
+                  : lbl.startsWith("2") || lbl.startsWith(`ML ${m.away.shortName.toUpperCase()}`) ? mo.awayOdd
+                  : lbl.includes("OVER 2.5") && mo.totalLine === 2.5 ? mo.overOdd
+                  : lbl.includes("UNDER 2.5") && mo.totalLine === 2.5 ? mo.underOdd
+                  : undefined;
+                return bookieOdd
+                  ? <span style={{ color: "var(--primary-glow)" }}>{lang === "el" ? "Book" : "Book"}: @{bookieOdd.toFixed(2)}</span>
+                  : <span>{isFb ? `GG ${Math.round(p.bttsYes * 100)}%` : p.spreadLine}</span>;
+              })()}
+            </div>
+          </>
+        )}
         {item.marketOdds && (item.marketOdds.homeOdd || item.marketOdds.awayOdd) && (
           <div className="pick-meta" style={{ marginTop: 3, gap: 6, flexWrap: "wrap" }}>
             <span
@@ -154,6 +177,15 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
               {` / ${item.marketOdds.awayOdd?.toFixed(2) ?? "—"}`}
               {item.marketOdds.bestAwayBook ? <small style={{ opacity: 0.72 }}> ({item.marketOdds.bestAwayBook})</small> : null}
             </span>
+            {item.marketOdds.sharpEdgePct !== undefined && item.marketOdds.sharpEdgePct >= 1.5 && (
+              <span
+                className="ref-alert-tag"
+                style={{ background: "rgba(167,139,250,0.2)", color: "#c4b5fd", borderColor: "rgba(167,139,250,0.45)" }}
+                title={`No-Vig Fair (${item.marketOdds.sharpBook}) vs best soft book`}
+              >
+                SHARP +{item.marketOdds.sharpEdgePct.toFixed(1)}% ({item.marketOdds.sharpEdgeSide})
+              </span>
+            )}
             {item.marketOdds.bestValuePct !== undefined && item.marketOdds.bestValuePct >= 5 && (
               <span
                 className="ref-alert-tag"

@@ -229,6 +229,53 @@ public sealed partial class OddsService(
             }
         }
 
+        string? sharpBook = null;
+        double? sharpFairH = null, sharpFairD = null, sharpFairA = null;
+        double? sharpEdgePct = null;
+        string? sharpEdgeSide = null;
+
+        // No-Vig Fair Odds from Pinnacle / sharpest available bookmaker (RebelBetting / OddAlerts method)
+        string[] sharpOrder = ["Pinnacle", "Betfair", "Matchbook", "SBOBET", "1xBet"];
+        BookmakerOddDto? sharpBm = null;
+        foreach (var name in sharpOrder)
+        {
+            sharpBm = hit.Books.FirstOrDefault(b =>
+                b.Bookmaker.Contains(name, StringComparison.OrdinalIgnoreCase) &&
+                b.Home is > 1.01 && b.Away is > 1.01 && (m.Sport != "football" || b.Draw is > 1.01));
+            if (sharpBm is not null) break;
+        }
+        if (sharpBm is not null)
+        {
+            var invH = 1.0 / sharpBm.Home!.Value;
+            var invD = m.Sport == "football" && sharpBm.Draw is > 1.01 ? 1.0 / sharpBm.Draw.Value : 0;
+            var invA = 1.0 / sharpBm.Away!.Value;
+            var overround = invH + invD + invA;
+            if (overround > 0.9)
+            {
+                var pH = invH / overround;
+                var pD = invD / overround;
+                var pA = invA / overround;
+                sharpBook = sharpBm.Bookmaker;
+                sharpFairH = Math.Round(1.0 / pH, 2);
+                sharpFairD = m.Sport == "football" && pD > 0 ? Math.Round(1.0 / pD, 2) : null;
+                sharpFairA = Math.Round(1.0 / pA, 2);
+
+                void CheckSharp(string side, double fairProb, double? bestSoft)
+                {
+                    if (!bestSoft.HasValue || bestSoft.Value <= 1.01) return;
+                    var edge = Math.Round((fairProb * bestSoft.Value - 1.0) * 100.0, 2);
+                    if (!sharpEdgePct.HasValue || edge > sharpEdgePct.Value)
+                    {
+                        sharpEdgePct = edge;
+                        sharpEdgeSide = side;
+                    }
+                }
+                CheckSharp("1", pH, hit.BestHome);
+                if (m.Sport == "football") CheckSharp("X", pD, hit.BestDraw);
+                CheckSharp("2", pA, hit.BestAway);
+            }
+        }
+
         return new MarketOddsDto(
             HomeOdd: hit.BestHome.HasValue ? Math.Round(hit.BestHome.Value, 2) : null,
             DrawOdd: hit.BestDraw.HasValue ? Math.Round(hit.BestDraw.Value, 2) : null,
@@ -242,7 +289,13 @@ public sealed partial class OddsService(
             BestValuePct: bestVal,
             BestValueSide: bestSide,
             UpdatedAt: hit.UpdatedAt,
-            Books: hit.Books
+            Books: hit.Books,
+            SharpBook: sharpBook,
+            SharpFairHome: sharpFairH,
+            SharpFairDraw: sharpFairD,
+            SharpFairAway: sharpFairA,
+            SharpEdgePct: sharpEdgePct,
+            SharpEdgeSide: sharpEdgeSide
         );
     }
 
