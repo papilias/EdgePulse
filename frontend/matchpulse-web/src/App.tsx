@@ -79,12 +79,20 @@ export default function App() {
   const countries = useMemo(() => [...new Set(items.map((x) => x.match.country))].sort(), [items]);
   const leagues = useMemo(() => [...new Set(items.map((x) => x.match.league))].sort(), [items]);
 
+  const isWomens = (m: MatchWithPredictionDto["match"]) =>
+    /\b(women|woman|womens|w-league|wsl|nwsl|femenina|femenino|feminin|féminin|féminine|frauen|femminile|ladies|dames|γυνα|γυναικ)\b|\(w\)/i.test(
+      `${m.league} ${m.home.name} ${m.away.name}`
+    );
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter(({ match: m, prediction: p }) => {
+      const w = isWomens(m);
+      if (tab === "women" && !w) return false;
+      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks") && w) return false;
       if (tab === "live" && m.status !== "live") return false;
       if (tab === "finished" && m.status !== "finished") return false;
-      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks") && status !== "finished" && m.status === "finished") return false;
+      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks" || tab === "women") && status !== "finished" && m.status === "finished") return false;
       if (tab === "football" && m.sport !== "football") return false;
       if (tab === "nba" && m.sport !== "nba") return false;
       if (tab === "euroleague" && m.sport !== "euroleague") return false;
@@ -238,15 +246,17 @@ export default function App() {
         </section>
 
         <section className="nav-tabs">
-          {(["all", "live", "football", "nba", "euroleague", "picks", "referees", "finished"] as TabId[]).map((id) => (
+          {(["all", "live", "football", "nba", "euroleague", "women", "picks", "referees", "finished"] as TabId[]).map((id) => (
             <button key={id} className={`nav-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
               <span>
                 {id === "all"
                   ? t(lang, "tabAll")
                   : id === "live"
                     ? (lang === "el" ? "Live Τώρα" : "Live Now")
-                    : id === "finished"
-                      ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
+                    : id === "women"
+                      ? (lang === "el" ? "Γυναίκες" : "Women")
+                      : id === "finished"
+                        ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
                       : id === "football"
                         ? t(lang, "tabFootball")
                         : id === "nba"

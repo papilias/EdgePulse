@@ -15,9 +15,9 @@ public sealed class MatchAggregatorService(
         string? apiFootballKey, string? footballDataKey, string? euroSeason, CancellationToken ct)
     {
         var hasCustomKey = !string.IsNullOrEmpty(apiFootballKey) || !string.IsNullOrEmpty(footballDataKey);
-        var cacheKey = $"slate:{dateStr}:{lang}:{(useFallback ? 1 : 0)}";
+        var cacheKey = $"slate:{dateStr}:{lang}:{(useFallback ? 1 : 0)}:{(forceLive ? 1 : 0)}";
 
-        if (!forceLive && !hasCustomKey && cache.TryGetValue(cacheKey, out SlateResponseDto? cached) && cached is not null)
+        if (!hasCustomKey && cache.TryGetValue(cacheKey, out SlateResponseDto? cached) && cached is not null)
             return cached;
 
         var mode = "DEMO";
@@ -75,7 +75,9 @@ public sealed class MatchAggregatorService(
             Items: items
         );
 
-        var ttl = Math.Clamp(config.GetValue("MatchPulse:CacheMinutes", 5), 1, 60);
+        var todayStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var defaultTtl = string.Equals(dateStr, todayStr, StringComparison.Ordinal) ? 15 : 60;
+        var ttl = Math.Clamp(config.GetValue("MatchPulse:CacheMinutes", defaultTtl), 1, 1440);
         if (!hasCustomKey)
             cache.Set(cacheKey, response, TimeSpan.FromMinutes(ttl));
 
