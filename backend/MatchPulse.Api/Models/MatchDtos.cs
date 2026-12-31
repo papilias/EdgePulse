@@ -75,7 +75,8 @@ public sealed record TeamStatsDto(
     int RestDays = 2,
     bool IsB2B = false,
     int OverRatePct = 50,
-    List<RecentGameDto>? Last5 = null
+    List<RecentGameDto>? Last5 = null,
+    string? LogoUrl = null
 );
 
 public sealed record RefRecentGameDto(

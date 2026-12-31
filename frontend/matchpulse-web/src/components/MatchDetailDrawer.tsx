@@ -198,7 +198,11 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
           <div className="drawer-matchup">
             <div className="drawer-team">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span className="team-badge" style={{ background: m.home.color, width: 30, height: 30 }}>{m.home.shortName}</span>
+                {m.home.logoUrl ? (
+                  <img src={m.home.logoUrl} alt={m.home.name} style={{ width: 32, height: 32, objectFit: "contain" }} />
+                ) : (
+                  <span className="team-badge" style={{ background: m.home.color, width: 30, height: 30 }}>{m.home.shortName}</span>
+                )}
                 <span className="drawer-team-name">{m.home.name}</span>
               </div>
               <span className="form-dots">
@@ -212,7 +216,11 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
             <div className="drawer-team away">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span className="drawer-team-name">{m.away.name}</span>
-                <span className="team-badge" style={{ background: m.away.color, width: 30, height: 30 }}>{m.away.shortName}</span>
+                {m.away.logoUrl ? (
+                  <img src={m.away.logoUrl} alt={m.away.name} style={{ width: 32, height: 32, objectFit: "contain" }} />
+                ) : (
+                  <span className="team-badge" style={{ background: m.away.color, width: 30, height: 30 }}>{m.away.shortName}</span>
+                )}
               </div>
               <span className="form-dots">
                 {m.away.form.map((f, i) => <span key={i} className={`form-dot f-${f.toLowerCase()}`}>{f}</span>)}

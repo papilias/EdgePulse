@@ -1,4 +1,23 @@
+import { useState } from "react";
 import type { Lang, MatchWithPredictionDto } from "../types";
+
+function TeamCrest({ logoUrl, shortName, color, name }: { logoUrl?: string; shortName: string; color: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  if (logoUrl && !failed) {
+    return (
+      <img
+        src={logoUrl}
+        alt={name}
+        width={24}
+        height={24}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        style={{ width: 24, height: 24, objectFit: "contain", borderRadius: 4, flexShrink: 0 }}
+      />
+    );
+  }
+  return <span className="team-badge" style={{ background: color }}>{shortName}</span>;
+}
 
 interface Props {
   item: MatchWithPredictionDto;
@@ -50,7 +69,7 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
       <div className="match-teams-col">
         <div className="team-line">
           <div className="team-name-wrap">
-            <span className="team-badge" style={{ background: m.home.color }}>{m.home.shortName}</span>
+            <TeamCrest logoUrl={m.home.logoUrl} shortName={m.home.shortName} color={m.home.color} name={m.home.name} />
             <span className="team-name">{m.home.name}</span>
           </div>
           <div className="team-right">
@@ -60,7 +79,7 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
         </div>
         <div className="team-line">
           <div className="team-name-wrap">
-            <span className="team-badge" style={{ background: m.away.color }}>{m.away.shortName}</span>
+            <TeamCrest logoUrl={m.away.logoUrl} shortName={m.away.shortName} color={m.away.color} name={m.away.name} />
             <span className="team-name">{m.away.name}</span>
           </div>
           <div className="team-right">

@@ -137,6 +137,7 @@ export interface TeamStatsDto {
   isB2B: boolean;
   overRatePct: number;
   last5?: RecentGameDto[];
+  logoUrl?: string;
 }
 
 export interface RefRecentGameDto {

@@ -321,7 +321,7 @@ public sealed partial class LiveSportsService(
             var hStrength = Math.Clamp((int)Math.Round(66 + hEff * 30), 65, 96);
             var aStrength = Math.Clamp((int)Math.Round(66 + aEff * 30), 65, 96);
 
-            static TeamStatsDto BuildRealNbaTeam(string name, int strength, double winPct)
+            static TeamStatsDto BuildRealNbaTeam(string name, int strength, double winPct, string? logoUrl)
             {
                 const double pace = 99.5;
                 var ortg = Math.Round(107.0 + winPct * 14.0, 1);
@@ -335,9 +335,13 @@ public sealed partial class LiveSportsService(
                     Strength: strength, Form: form, FoulsAvg: 19.5,
                     Ppg: ppg, OppPpg: oppPpg, Ortg: ortg, Drtg: drtg, NetRtg: Math.Round(ortg - drtg, 1), Pace: pace,
                     RestDays: 2, IsB2B: false, OverRatePct: 50,
-                    Last5: []
+                    Last5: [],
+                    LogoUrl: logoUrl
                 );
             }
+
+            var hLogo = homeEl.GetProperty("team").TryGetProperty("logo", out var hl) ? hl.GetString() : null;
+            var aLogo = awayEl.GetProperty("team").TryGetProperty("logo", out var al) ? al.GetString() : null;
 
             list.Add(new MatchDto(
                 Id: $"espn-nba-{id}", Sport: "nba", League: "NBA", LeagueSlug: "nba",
@@ -345,8 +349,8 @@ public sealed partial class LiveSportsService(
                 Date: dateStr, Time: FormatTime(ev.TryGetProperty("date", out var dEl) ? dEl.GetString() : null),
                 Status: status, Minute: status == "live" ? (string.IsNullOrWhiteSpace(stClock) ? "LIVE" : stClock) : null, Score: score,
                 Venue: venueName,
-                Home: BuildRealNbaTeam(homeName, hStrength, hEff),
-                Away: BuildRealNbaTeam(awayName, aStrength, aEff),
+                Home: BuildRealNbaTeam(homeName, hStrength, hEff, hLogo),
+                Away: BuildRealNbaTeam(awayName, aStrength, aEff, aLogo),
                 Referee: DataCatalog.BuildBasketballRef("NBA Crew TBA", "USA", "nba", dateStr, rng, isEstimated: true, statsEstimated: true),
                 H2h: [],
                 Origin: new OriginDto("LIVE", "ESPN NBA Scoreboard API", $"REAL Season & Home/Road Records ({hSum} vs {aSum})", "Crew TBA — baseline NBA profile")
@@ -498,6 +502,9 @@ public sealed partial class LiveSportsService(
                 ))
                 .ToList();
 
+            var elHomeLogo = g.TryGetProperty("local", out var lImg) && lImg.TryGetProperty("club", out var lcImg) && lcImg.TryGetProperty("images", out var li) && li.TryGetProperty("crest", out var lcr) ? lcr.GetString() : null;
+            var elAwayLogo = g.TryGetProperty("road", out var rImg) && rImg.TryGetProperty("club", out var rcImg) && rcImg.TryGetProperty("images", out var ri) && ri.TryGetProperty("crest", out var rcr) ? rcr.GetString() : null;
+
             list.Add(new MatchDto(
                 Id: $"el-{season}-{code}", Sport: "euroleague", League: "EuroLeague", LeagueSlug: "euroleague",
                 Country: "Europe", Flag: "🇪🇺", Tier: "EL", Date: dateStr, Time: FormatTime(gUtcDate),
@@ -505,8 +512,8 @@ public sealed partial class LiveSportsService(
                 Minute: null,
                 Score: played && ag.HScore > 0 ? new ScoreDto(ag.HScore, ag.AScore) : null,
                 Venue: venueName,
-                Home: BuildRealEuroTeam(homeName, rng, opps),
-                Away: BuildRealEuroTeam(awayName, rng, opps),
+                Home: BuildRealEuroTeam(homeName, rng, opps) with { LogoUrl = elHomeLogo },
+                Away: BuildRealEuroTeam(awayName, rng, opps) with { LogoUrl = elAwayLogo },
                 Referee: DataCatalog.BuildBasketballRef(refNames.FirstOrDefault() ?? "EuroLeague Crew TBA", "Europe", "euroleague", dateStr, rng, crew: refNames.Skip(1).Take(2).ToList(), isEstimated: refNames.Count == 0, statsEstimated: true),
                 H2h: realH2h,
                 Origin: new OriginDto("LIVE", $"EuroLeague API v2 ({season})", "REAL Last-5 & Season Results (EuroLeague v2)", refNames.Count > 0 ? "Crew names LIVE from EuroLeague API" : "Crew TBA")
@@ -650,6 +657,8 @@ public sealed partial class LiveSportsService(
             var id = fix.GetProperty("id").GetInt32();
             var homeId = teams.GetProperty("home").TryGetProperty("id", out var hid) && hid.ValueKind == JsonValueKind.Number ? hid.GetInt32() : 0;
             var awayId = teams.GetProperty("away").TryGetProperty("id", out var aid) && aid.ValueKind == JsonValueKind.Number ? aid.GetInt32() : 0;
+            var homeLogo = teams.GetProperty("home").TryGetProperty("logo", out var hlg) ? hlg.GetString() : null;
+            var awayLogo = teams.GetProperty("away").TryGetProperty("logo", out var alg) ? alg.GetString() : null;
             var homeName = teams.GetProperty("home").GetProperty("name").GetString() ?? "Home";
             var awayName = teams.GetProperty("away").GetProperty("name").GetString() ?? "Away";
             var country = league.TryGetProperty("country", out var cEl) ? cEl.GetString() ?? "World" : "World";
@@ -688,8 +697,8 @@ public sealed partial class LiveSportsService(
                 Country: country, Flag: DataCatalog.GetFlag(country), Tier: "League",
                 Date: dateStr, Time: FormatTime(fix.TryGetProperty("date", out var fd) ? fd.GetString() : null),
                 Status: status, Minute: minute, Score: score, Venue: venueName,
-                Home: await ResolveRealFootballTeamAsync(homeId, homeName, opps, rng),
-                Away: await ResolveRealFootballTeamAsync(awayId, awayName, opps, rng),
+                Home: (await ResolveRealFootballTeamAsync(homeId, homeName, opps, rng)) with { LogoUrl = homeLogo },
+                Away: (await ResolveRealFootballTeamAsync(awayId, awayName, opps, rng)) with { LogoUrl = awayLogo },
                 Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.5, dateStr, rng, isEstimated: string.IsNullOrEmpty(refName), statsEstimated: true),
                 H2h: [],
                 Origin: new OriginDto("LIVE", "API-Football v3 (Global)", "Modeled Last-5 splits", !string.IsNullOrEmpty(refName) ? "Referee name LIVE from API-Football" : "Referee TBA")
