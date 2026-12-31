@@ -1,5 +1,5 @@
 :root {
-  --bg: #080c14;
+  --bg: #070a10;
   --bg-elevated: #0f1623;
   --bg-card: #121b2b;
   --bg-card-hover: #172236;
@@ -43,9 +43,7 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: radial-gradient(circle at top right, rgba(34, 211, 238, 0.06), transparent 40%),
-              radial-gradient(circle at top left, rgba(16, 185, 129, 0.05), transparent 35%),
-              var(--bg);
+  background: var(--bg);
   color: var(--text);
   font-family: var(--sans);
   font-size: 14px;
