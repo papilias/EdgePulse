@@ -179,8 +179,17 @@ public sealed partial class LiveSportsService(
                 score = new ScoreDto(hVal, aVal);
             }
 
+            var rawDate = ev.TryGetProperty("date", out var dEl) ? dEl.GetString() : null;
+            if (!string.IsNullOrEmpty(rawDate) &&
+                DateTimeOffset.TryParse(rawDate, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dtoUtc))
+            {
+                var athensDate = TimeZoneInfo.ConvertTime(dtoUtc, AthensTz).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (!string.Equals(athensDate, dateStr, StringComparison.Ordinal))
+                    continue;
+            }
+
             string? refName = null;
-            if (list.Count < 10)
+            if (list.Count < 10 && slug.Contains('.'))
             {
                 using var sumDoc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/soccer/{Uri.EscapeDataString(slug)}/summary?event={Uri.EscapeDataString(id)}", null, ct);
                 if (sumDoc is not null && sumDoc.RootElement.TryGetProperty("gameInfo", out var gi) && gi.TryGetProperty("officials", out var offs) && offs.GetArrayLength() > 0)
@@ -190,7 +199,7 @@ public sealed partial class LiveSportsService(
             list.Add(new MatchDto(
                 Id: $"espn-fb-{id}", Sport: "football", League: lMeta.Name, LeagueSlug: lMeta.Slug,
                 Country: lMeta.Country, Flag: lMeta.Flag, Tier: lMeta.Tier,
-                Date: dateStr, Time: FormatTime(ev.TryGetProperty("date", out var dEl) ? dEl.GetString() : null),
+                Date: dateStr, Time: FormatTime(rawDate),
                 Status: status, Minute: status == "live" ? (string.IsNullOrWhiteSpace(stClock) ? "LIVE" : stClock) : null, Score: score,
                 Venue: venueName,
                 Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),

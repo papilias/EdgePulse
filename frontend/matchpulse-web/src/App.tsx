@@ -162,10 +162,17 @@ export default function App() {
             </div>
           </div>
           <div className="date-controls">
-            <input type="date" lang="el-GR" className="date-input" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
-            <span style={{ fontSize: 12, color: "var(--muted)", whiteSpace: "nowrap" }}>
-              {date.split("-").reverse().join("/")}
-            </span>
+            <label className="date-input" style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer", position: "relative" }}>
+              <span>{date.split("-").reverse().join("/")}</span>
+              <span aria-hidden="true" style={{ fontSize: 12 }}>📅</span>
+              <input
+                type="date"
+                lang="el-GR"
+                value={date}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+                style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%", height: "100%" }}
+              />
+            </label>
             <button className="ghost-btn btn-sm" onClick={() => setDate(todayStr())}>{t(lang, "today")}</button>
           </div>
         </div>
