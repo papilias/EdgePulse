@@ -12,6 +12,7 @@ public sealed record PlayerStatDto(string Name, string Team, string Primary, str
 public sealed record InjuryDto(string Player, string Team, string Reason);
 public sealed record LineupPlayerDto(string Name, int Number, string Pos, string? Grid);
 public sealed record TeamLineupDto(string Team, string Formation, string? Coach, List<LineupPlayerDto> StartXi);
+public sealed record SubstitutionDto(int Minute, string Team, string PlayerOut, string PlayerIn);
 
 public sealed record MatchCenterDto(
     string MatchId,
@@ -20,7 +21,8 @@ public sealed record MatchCenterDto(
     List<StatLineDto> TeamStats,
     List<PlayerStatDto> Players,
     List<InjuryDto> Injuries,
-    List<TeamLineupDto>? Lineups = null
+    List<TeamLineupDto>? Lineups = null,
+    List<SubstitutionDto>? Substitutions = null
 );
 
 public sealed record HitRateSportDto(string Sport, int Total, int Hits, double Pct);
@@ -146,12 +148,14 @@ public sealed partial class AnalyticsController(
         var injTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/injuries?fixture={Uri.EscapeDataString(fid)}", headers, ct);
         var playersTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/players?fixture={Uri.EscapeDataString(fid)}", headers, ct);
         var lineupsTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/lineups?fixture={Uri.EscapeDataString(fid)}", headers, ct);
+        var subsTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/events?fixture={Uri.EscapeDataString(fid)}&type=subst", headers, ct);
 
-        await Task.WhenAll(statsTask, injTask, playersTask, lineupsTask);
+        await Task.WhenAll(statsTask, injTask, playersTask, lineupsTask, subsTask);
         using var statsDoc = statsTask.Result;
         using var injDoc = injTask.Result;
         using var playersDoc = playersTask.Result;
         using var lineupsDoc = lineupsTask.Result;
+        using var subsDoc = subsTask.Result;
 
         var teamStats = new List<StatLineDto>();
         if (statsDoc is not null && statsDoc.RootElement.TryGetProperty("response", out var sArr) && sArr.ValueKind == JsonValueKind.Array && sArr.GetArrayLength() >= 2)
@@ -260,6 +264,20 @@ public sealed partial class AnalyticsController(
             }
         }
 
+        var substitutions = new List<SubstitutionDto>();
+        if (subsDoc is not null && subsDoc.RootElement.TryGetProperty("response", out var subArr) && subArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var ev in subArr.EnumerateArray())
+            {
+                var min = ev.TryGetProperty("time", out var tm) && tm.TryGetProperty("elapsed", out var el) && el.ValueKind == JsonValueKind.Number ? el.GetInt32() : 0;
+                var teamName = ev.TryGetProperty("team", out var tObj) && tObj.TryGetProperty("name", out var tnm) ? tnm.GetString() ?? "" : "";
+                var pOut = ev.TryGetProperty("player", out var po) && po.TryGetProperty("name", out var pon) ? pon.GetString() ?? "" : "";
+                var pIn = ev.TryGetProperty("assist", out var pi) && pi.ValueKind == JsonValueKind.Object && pi.TryGetProperty("name", out var pin) ? pin.GetString() ?? "" : "";
+                if (!string.IsNullOrEmpty(pOut) && !string.IsNullOrEmpty(pIn))
+                    substitutions.Add(new SubstitutionDto(min, teamName, pOut, pIn));
+            }
+        }
+
         return new MatchCenterDto(
             matchId,
             "football",
@@ -267,7 +285,8 @@ public sealed partial class AnalyticsController(
             teamStats,
             players,
             injuries,
-            lineups
+            lineups,
+            substitutions
         );
     }
 

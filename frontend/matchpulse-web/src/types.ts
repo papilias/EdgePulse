@@ -36,6 +36,13 @@ export interface TeamLineupDto {
   startXi: LineupPlayerDto[];
 }
 
+export interface SubstitutionDto {
+  minute: number;
+  team: string;
+  playerOut: string;
+  playerIn: string;
+}
+
 export interface MatchCenterDto {
   matchId: string;
   sport: string;
@@ -44,6 +51,7 @@ export interface MatchCenterDto {
   players: PlayerStatDto[];
   injuries: InjuryDto[];
   lineups?: TeamLineupDto[];
+  substitutions?: SubstitutionDto[];
 }
 
 export interface HitRateSportDto {

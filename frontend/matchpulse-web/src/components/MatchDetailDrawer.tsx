@@ -5,7 +5,7 @@ import type { Lang, MatchCenterDto, MatchWithPredictionDto, PredictionDto } from
 import { CompBar, RadarChart, ScoreHeatmap, StrictnessGauge } from "./Charts";
 import { PitchLineups } from "./PitchLineups";
 
-type DrawerTab = "predictions" | "live" | "stats" | "referee" | "h2h";
+type DrawerTab = "predictions" | "live" | "lineups" | "stats" | "referee" | "h2h";
 
 function fmtDate(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -143,7 +143,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
   }, [item, initialTab]);
 
   useEffect(() => {
-    if (tab !== "live" || center || centerLoading) return;
+    if ((tab !== "live" && tab !== "lineups") || center || centerLoading) return;
     setCenterLoading(true);
     void fetchMatchCenter(m.id, m.sport)
       .then((res) => setCenter(res))
@@ -230,22 +230,42 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
         </div>
 
         <div className="drawer-tabs">
-          {(["predictions", "live", "stats", "referee", "h2h"] as DrawerTab[]).map((id) => (
+          {(["predictions", "live", "lineups", "stats", "referee", "h2h"] as DrawerTab[]).map((id) => (
             <button key={id} className={`drawer-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
               {id === "predictions"
                 ? t(lang, "dtabPred")
                 : id === "live"
                   ? (lang === "el" ? "Live Stats & Παίκτες" : "Live Stats & Players")
-                  : id === "stats"
-                    ? t(lang, "dtabStats")
-                    : id === "referee"
-                      ? t(lang, "dtabRef")
-                      : t(lang, "dtabH2h")}
+                  : id === "lineups"
+                    ? (lang === "el" ? "Ενδεκάδες & Γήπεδο" : "Lineups & Pitch")
+                    : id === "stats"
+                      ? t(lang, "dtabStats")
+                      : id === "referee"
+                        ? t(lang, "dtabRef")
+                        : t(lang, "dtabH2h")}
             </button>
           ))}
         </div>
 
         <div className="drawer-body">
+          {tab === "lineups" && (
+            centerLoading ? (
+              <div className="panel" style={{ textAlign: "center", color: "var(--text-secondary)" }}>
+                {lang === "el" ? "Φόρτωση ενδεκάδων & αλλαγών..." : "Loading lineups & substitutions..."}
+              </div>
+            ) : center && center.lineups && center.lineups.length > 0 ? (
+              <PitchLineups
+                lineups={center.lineups}
+                substitutions={center.substitutions ?? []}
+                homeColor={m.home.color}
+                awayColor={m.away.color}
+              />
+            ) : (
+              <div className="panel" style={{ textAlign: "center", color: "var(--text-secondary)" }}>
+                {lang === "el" ? "Οι ενδεκάδες δεν έχουν ανακοινωθεί ακόμα." : "Lineups have not been announced yet."}
+              </div>
+            )
+          )}
           {tab === "live" && (
             <>
               {centerLoading ? (
@@ -288,10 +308,6 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                       </div>
                     )}
                   </div>
-
-                  {center && center.lineups && center.lineups.length > 0 && (
-                    <PitchLineups lineups={center.lineups} homeColor={m.home.color} awayColor={m.away.color} />
-                  )}
 
                   {center && center.injuries.length > 0 && (
                     <div className="panel">
