@@ -387,6 +387,53 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                 ) : null;
               })()}
 
+              {(() => {
+                // Bet Builder / Combo suggestion across ALL sports (when probabilities support a confident pair)
+                const hasReal = !isFb || (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || Boolean(item.marketOdds);
+                if (!hasReal) return null;
+
+                let comboLabel = "";
+                let comboProb = 0;
+
+                if (isFb) {
+                  const leg1 = pred.homeProb >= 0.55 ? { label: `1 (${m.home.shortName})`, p: pred.homeProb }
+                    : pred.awayProb >= 0.55 ? { label: `2 (${m.away.shortName})`, p: pred.awayProb }
+                    : pred.homeProb + pred.drawProb >= 0.72 ? { label: "1X", p: pred.homeProb + pred.drawProb }
+                    : pred.awayProb + pred.drawProb >= 0.72 ? { label: "X2", p: pred.awayProb + pred.drawProb }
+                    : null;
+                  const leg2 = pred.over15 >= 0.72 ? { label: "Over 1.5", p: pred.over15 }
+                    : pred.bttsYes >= 0.58 ? { label: "GG", p: pred.bttsYes }
+                    : pred.over45CardsProb >= 0.58 ? { label: lang === "el" ? "Over 4.5 Κάρτες" : "Over 4.5 Cards", p: pred.over45CardsProb }
+                    : pred.over95CornersProb >= 0.55 ? { label: lang === "el" ? "Over 9.5 Κόρνερ" : "Over 9.5 Corners", p: pred.over95CornersProb }
+                    : null;
+                  if (leg1 && leg2) {
+                    comboLabel = `${leg1.label} & ${leg2.label}`;
+                    comboProb = Math.min(0.85, leg1.p * leg2.p * 1.06); // Slight positive correlation factor
+                  }
+                } else {
+                  const leg1 = pred.homeProb >= 0.58 ? { label: `ML ${m.home.shortName}`, p: pred.homeProb }
+                    : pred.awayProb >= 0.58 ? { label: `ML ${m.away.shortName}`, p: pred.awayProb }
+                    : null;
+                  const leg2 = pred.overTotalProb >= 0.54 ? { label: `Over ${pred.marketLine}`, p: pred.overTotalProb }
+                    : pred.underTotalProb >= 0.54 ? { label: `Under ${pred.marketLine}`, p: pred.underTotalProb }
+                    : pred.expFouls >= 39 ? { label: lang === "el" ? `Over ${Math.floor(pred.expFouls) - 1.5} Φάουλ` : `Over ${Math.floor(pred.expFouls) - 1.5} Fouls`, p: 0.60 }
+                    : null;
+                  if (leg1 && leg2) {
+                    comboLabel = `${leg1.label} & ${leg2.label}`;
+                    comboProb = leg1.p * leg2.p;
+                  }
+                }
+
+                if (!comboLabel || comboProb < 0.28) return null;
+                const comboOdd = Math.round((1 / comboProb) * 100) / 100;
+                return (
+                  <div className="callout" style={{ borderColor: "rgba(34,211,238,0.4)", background: "rgba(34,211,238,0.08)" }}>
+                    <strong style={{ color: "#22d3ee" }}>🔥 Bet Builder / Combo:</strong>{" "}
+                    {comboLabel} ({Math.round(comboProb * 100)}%, @{comboOdd.toFixed(2)})
+                  </div>
+                );
+              })()}
+
               <div className="panel">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <h4 className="panel-title" style={{ margin: 0 }}>
