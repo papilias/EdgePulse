@@ -1,127 +1,73 @@
-# ⚽🏀 MatchPulse Global
+# ⚡ EdgePulse — Live Sports Analytics & Value Betting
 
-**MatchPulse Global** is a security-hardened full-stack sports analytics platform for **worldwide Football (all countries & divisions), NBA, and EuroLeague** — featuring Last-5 team statistics, referee analytics, Poisson/Dixon-Coles & Pace/ORtg predictions, and an interactive server-backed simulator.
+**EdgePulse** is a full-stack sports analytics platform for **worldwide Football, NBA, and EuroLeague** — featuring real-time fixtures, team crests, Last-5 form, live boxscores, pitch lineups with live substitutions, referee analytics, multi-bookmaker odds, **+EV Value Bets**, **Surebets**, **Dropping Odds**, **CLV tracking**, and a **10,000-run Match Simulator**.
 
-![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![React 18](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript 5](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![Vite 5](https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white)
-![Security Hardened](https://img.shields.io/badge/Security-OWASP%20Hardened-2ea44f)
+![Neon Postgres](https://img.shields.io/badge/Neon-PostgreSQL-00e599?logo=postgresql&logoColor=black)
+![Vercel Ready](https://img.shields.io/badge/Deploy-Vercel%20(lhr1)-000000?logo=vercel&logoColor=white)
 
 ---
 
-## ✨ Features
+## ✨ Key Features
 
-- **Multi-Sport Coverage**: Worldwide Football (37-league catalog across 22+ countries/divisions), NBA, and EuroLeague.
-- **Team & Referee Analytics**: Last-5 form metrics, boxscore stats, assigned referees, and referee tendency statistics.
-- **Predictive Modeling**:
-  - **Football**: Poisson / Dixon-Coles goal-expectation model.
-  - **Basketball**: Pace / Offensive Rating (ORtg) projection model.
-- **Interactive Simulator**: Server-backed scenario simulator (`POST /api/matches/{id}/simulate`) with keyboard-accessible sliders and real-time probability updates.
-- **Live Sync & Transparency**: Supports live data syncing (ESPN Soccer, ESPN NBA, EuroLeague v2) with clear `LIVE / HYBRID / DEMO` indicators.
-- **Bilingual UI**: Seamless Greek (`ΕΛ`) and English (`EN`) switching.
-- **Custom SVG Visualizations**: Lightweight inline SVG charts with zero heavy charting dependencies.
-
----
-
-## 🏗️ Architecture
-
-```
-Betting/
-├── MatchPulse.sln
-├── backend/
-│   └── MatchPulse.Api/        # ASP.NET Core Web API (.NET 10 / net10.0)
-│       ├── Controllers/       # Matches, Referees, SSRF-guarded Proxy
-│       ├── Middleware/        # OWASP Security Headers & CSP
-│       ├── Models/            # DTOs & validated request contracts
-│       └── Services/          # PredictionEngine, LiveSportsService, SafeHttpGuard
-└── frontend/
-    └── matchpulse-web/        # React 18 + TypeScript 5 (strict) + Vite 5
-        └── src/
-            ├── components/    # Charts, MatchRow, MatchDetailDrawer, SlipDrawer, SettingsModal
-            ├── api.ts         # Session-only API key handling
-            └── i18n.ts        # Greek (ΕΛ) / English (EN) translations
-```
-
-| Layer | Technology |
-|---|---|
-| **Backend** | ASP.NET Core Web API (`net10.0`), Native OpenAPI 3.1 (`Microsoft.AspNetCore.OpenApi`), `TreatWarningsAsErrors`, `latest-recommended` analyzers |
-| **Frontend** | React 18, TypeScript 5 (`strict: true`), Vite 5, custom inline SVG charts |
-| **Security** | SSRF Guard, strict CSP & OWASP headers, IP rate limiting, RFC 7807 `ProblemDetails`, TLS 1.2/1.3, locked-down CORS |
+- **Multi-Sport Live Coverage**: Football (worldwide + Women tab), NBA, and EuroLeague — strictly localized to `Europe/Athens` date & time (`DD/MM/YYYY`).
+- **Real Data Sources (7 Providers)**:
+  - **API-Football v3** (fixtures, live scores/minutes, team logos, lineups, substitutions, boxscores, injuries, referees)
+  - **Football-Data.org v4** (top European leagues cross-check)
+  - **ESPN NBA** (live slate, real season & home/road records, logos, boxscores)
+  - **EuroLeague API v2** (real Last-5, PPG/ORtg/DRtg, strength, H2H, logos, boxscores)
+  - **The Odds API** (multi-bookmaker odds, **+EV Value Bets** across `1X2/ML` & `Over/Under`, **Surebets**)
+  - **OpenLigaDB** & **TheSportsDB** (free Last-5 enrichment cached in Neon)
+- **Live Match Center**:
+  - **Lineups & Pitch**: SVG football pitch with exact formation coordinates + live substitutions updating players in-place.
+  - **Live Stats & Players**: Corners, Offsides, Yellow/Red Cards, Shots, Possession, Injuries, Top Players & In-Play Signals.
+  - **Match Simulator**: 10,000-scenario match simulation with exact score probabilities.
+- **Sharp Betting Tools**:
+  - **Value Bets (+EV)**, **Surebet / Arbitrage**, **Dropping Odds**, **Trends & Streaks**, **Hit-Rate & CLV Tracker**
+  - **Smart Search** (`over 2.5`, `gg`, `ev`, `drop`, `arb`, `ref` / `διαιτητής`)
+  - **Favorite Leagues** pinning (persisted locally) & **Analysis Slip** with combined odds & Kelly staking
+  - **PWA Ready** (installable on mobile with custom EdgePulse icon)
 
 ---
 
-## 📋 Prerequisites
+## 🚀 Deploy on Vercel (1 Host — Frontend + API)
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/) (`dotnet --version` → `10.x`)
-- [Node.js 20+](https://nodejs.org/) (`node -v`, `npm -v`)
+1. Import **`papilias/EdgePulse`** in **Vercel** (`vercel.json` is pre-configured with region `lhr1` London, right next to Neon `eu-west-2`).
+2. Add Environment Variables in Vercel (never commit keys to Git):
+   - `DATABASE_URL` — Neon PostgreSQL connection string
+   - `API_FOOTBALL_KEY` — API-Football v3 key
+   - `ODDS_API_KEY` — The Odds API key
+   - `FOOTBALL_DATA_KEY` — Football-Data.org v4 token *(optional)*
+3. Connect your custom domain (e.g. via **Porkbun** DNS).
 
 ---
 
-## 🚀 Getting Started (Development)
-
-### 1. Start the .NET 10 API (`http://localhost:5080`)
+## 💻 Local Development (.NET 10 Single-Server Option)
 
 ```powershell
+# Store keys safely in User Secrets (never commit!)
 cd backend/MatchPulse.Api
+dotnet user-secrets set "ConnectionStrings:MatchPulseDb" "Host=..."
+dotnet user-secrets set "MatchPulse:ApiFootballKey" "YOUR_KEY"
+dotnet user-secrets set "MatchPulse:FootballDataKey" "YOUR_KEY"
+dotnet user-secrets set "MatchPulse:OddsApiKey" "YOUR_KEY"
 
-# Optional: store API keys securely via User Secrets (never commit keys!)
-# dotnet user-secrets set "MatchPulse:ApiFootballKey" "YOUR_KEY"
-# dotnet user-secrets set "MatchPulse:FootballDataKey" "YOUR_KEY"
-
-dotnet restore
-dotnet build
-dotnet run --urls "http://localhost:5080"
-```
-
-- **Health check**: `http://localhost:5080/api/health`
-- **OpenAPI spec (Dev)**: `http://localhost:5080/openapi/v1.json`
-
-### 2. Start the React + Vite Frontend (`http://localhost:5173`)
-
-```powershell
-cd frontend/matchpulse-web
-npm install
-npm run build
-npm run dev
-```
-
-Vite automatically proxies `/api/*` requests to `http://localhost:5080`.
-
----
-
-## 📦 Single-Server Production Publish
-
-Build the React app into `wwwroot/` and serve both the frontend and API from Kestrel / IIS:
-
-```powershell
-cd frontend/matchpulse-web
-npm install
-npm run build
+# Build React into wwwroot/ and run
+cd ../../frontend/matchpulse-web
+npm install && npm run build
 Copy-Item -Recurse -Force dist\* ..\..\backend\MatchPulse.Api\wwwroot\
 
-cd ..\..\backend\MatchPulse.Api
-dotnet publish -c Release -o ..\..\publish
+cd ../../backend/MatchPulse.Api
+$env:ASPNETCORE_ENVIRONMENT="Development"
+dotnet run --urls "http://localhost:5080"
 ```
 
 ---
 
 ## 🔒 Security
 
-MatchPulse Global is built with OWASP / ASP.NET Core best practices out of the box:
-
-- **SSRF Protection**: HTTPS-only outbound proxy, strict host allowlist, private/loopback/link-local IP blocking via DNS resolution, redirects disabled, 5 MB response cap.
-- **Security Headers**: Strict `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `CORP`, and `HSTS` (Production).
-- **Rate Limiting**: Fixed-window per IP (`60 req/min` on `/api/*`, `20 req/min` on `/api/proxy`).
-- **Secrets Hygiene**: No hardcoded keys; optional user-provided keys are kept in **session memory only** on the client and forwarded via HTTP headers.
-- **XSS Prevention**: Zero `dangerouslySetInnerHTML`, strict TypeScript, disabled production sourcemaps.
-
-See [SECURITY.md](SECURITY.md) for the complete compliance checklist.
-
----
-
-## 📚 Additional Documentation
-
-- [PROJECT_HANDOFF.md](PROJECT_HANDOFF.md) — Evolution history and target-PC verification checklist
-- [SECURITY.md](SECURITY.md) — Complete OWASP / ASP.NET Core security checklist
-- [CONVERSATION_HISTORY.md](CONVERSATION_HISTORY.md) — Project build log and design decisions
+- Strict **SSRF Guard** (`SafeHttpGuard.cs`), HTTPS-only outbound allowlist, private IP blocking, TLS 1.2/1.3.
+- Strict **CSP** & OWASP security headers, IP rate limiting, zero secrets in source control.
+- See [SECURITY.md](SECURITY.md) for the full compliance checklist.

@@ -42,7 +42,8 @@ public sealed partial class OddsService(
         double? BestOver,
         double? BestUnder,
         int BookCount,
-        string UpdatedAt
+        string UpdatedAt,
+        List<BookmakerOddDto> Books
     );
 
     public async Task<(List<OddsEvent> Events, ProviderDiagnosticDto? Diagnostic)> GetUpcomingOddsAsync(CancellationToken ct)
@@ -92,6 +93,7 @@ public sealed partial class OddsService(
                 string? bestHomeBook = null, bestAwayBook = null;
                 double? totalLine = null, bestOver = null, bestUnder = null;
                 var bookCount = 0;
+                var books = new List<BookmakerOddDto>();
 
                 if (ev.TryGetProperty("bookmakers", out var bms) && bms.ValueKind == JsonValueKind.Array)
                 {
@@ -99,6 +101,7 @@ public sealed partial class OddsService(
                     foreach (var bm in bms.EnumerateArray())
                     {
                         var bmTitle = bm.TryGetProperty("title", out var bt) ? bt.GetString() : null;
+                        double? bHome = null, bDraw = null, bAway = null, bLine = null, bOver = null, bUnder = null;
                         if (!bm.TryGetProperty("markets", out var mkts) || mkts.ValueKind != JsonValueKind.Array) continue;
 
                         foreach (var mkt in mkts.EnumerateArray())
@@ -115,14 +118,17 @@ public sealed partial class OddsService(
                                     var price = pr.GetDouble();
                                     if (string.Equals(oName, homeRaw, StringComparison.OrdinalIgnoreCase))
                                     {
+                                        bHome = Math.Round(price, 2);
                                         if (!bestHome.HasValue || price > bestHome.Value) { bestHome = price; bestHomeBook = bmTitle; }
                                     }
                                     else if (string.Equals(oName, awayRaw, StringComparison.OrdinalIgnoreCase))
                                     {
+                                        bAway = Math.Round(price, 2);
                                         if (!bestAway.HasValue || price > bestAway.Value) { bestAway = price; bestAwayBook = bmTitle; }
                                     }
                                     else if (string.Equals(oName, "Draw", StringComparison.OrdinalIgnoreCase))
                                     {
+                                        bDraw = Math.Round(price, 2);
                                         if (!bestDraw.HasValue || price > bestDraw.Value) bestDraw = price;
                                     }
                                 }
@@ -136,23 +142,33 @@ public sealed partial class OddsService(
                                     var price = pr.GetDouble();
                                     var pt = o.TryGetProperty("point", out var ptEl) && ptEl.ValueKind == JsonValueKind.Number ? ptEl.GetDouble() : (double?)null;
                                     if (!totalLine.HasValue && pt.HasValue) totalLine = pt;
+                                    if (!bLine.HasValue && pt.HasValue) bLine = pt;
                                     if (pt.HasValue && totalLine.HasValue && Math.Abs(pt.Value - totalLine.Value) < 0.01)
                                     {
-                                        if (string.Equals(oName, "Over", StringComparison.OrdinalIgnoreCase) && (!bestOver.HasValue || price > bestOver.Value))
-                                            bestOver = price;
-                                        else if (string.Equals(oName, "Under", StringComparison.OrdinalIgnoreCase) && (!bestUnder.HasValue || price > bestUnder.Value))
-                                            bestUnder = price;
+                                        if (string.Equals(oName, "Over", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            bOver = Math.Round(price, 2);
+                                            if (!bestOver.HasValue || price > bestOver.Value) bestOver = price;
+                                        }
+                                        else if (string.Equals(oName, "Under", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            bUnder = Math.Round(price, 2);
+                                            if (!bestUnder.HasValue || price > bestUnder.Value) bestUnder = price;
+                                        }
                                     }
                                 }
                             }
                         }
+
+                        if (!string.IsNullOrEmpty(bmTitle) && books.Count < 8 && (bHome.HasValue || bAway.HasValue || bOver.HasValue))
+                            books.Add(new BookmakerOddDto(bmTitle, bHome, bDraw, bAway, bLine, bOver, bUnder));
                     }
                 }
 
                 events.Add(new OddsEvent(
                     sportKey, Normalize(homeRaw), Normalize(awayRaw),
                     bestHome, bestHomeBook, bestDraw, bestAway, bestAwayBook,
-                    totalLine, bestOver, bestUnder, bookCount, nowIso
+                    totalLine, bestOver, bestUnder, bookCount, nowIso, books
                 ));
             }
 
@@ -198,6 +214,21 @@ public sealed partial class OddsService(
         if (m.Sport == "football") CheckSide("X", p.DrawProb, hit.BestDraw);
         CheckSide("2", p.AwayProb, hit.BestAway);
 
+        // Also evaluate Over/Under +EV when the market line aligns with our model
+        if (hit.TotalLine.HasValue)
+        {
+            if (m.Sport == "football" && Math.Abs(hit.TotalLine.Value - 2.5) < 0.01)
+            {
+                CheckSide("O 2.5", p.Over25, hit.BestOver);
+                CheckSide("U 2.5", 1.0 - p.Over25, hit.BestUnder);
+            }
+            else if (m.Sport != "football" && Math.Abs(hit.TotalLine.Value - p.MarketLine) <= 2.5)
+            {
+                CheckSide($"O {hit.TotalLine.Value}", p.OverTotalProb, hit.BestOver);
+                CheckSide($"U {hit.TotalLine.Value}", p.UnderTotalProb, hit.BestUnder);
+            }
+        }
+
         return new MarketOddsDto(
             HomeOdd: hit.BestHome.HasValue ? Math.Round(hit.BestHome.Value, 2) : null,
             DrawOdd: hit.BestDraw.HasValue ? Math.Round(hit.BestDraw.Value, 2) : null,
@@ -210,7 +241,8 @@ public sealed partial class OddsService(
             BookmakerCount: hit.BookCount,
             BestValuePct: bestVal,
             BestValueSide: bestSide,
-            UpdatedAt: hit.UpdatedAt
+            UpdatedAt: hit.UpdatedAt,
+            Books: hit.Books
         );
     }
 

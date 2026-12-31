@@ -388,6 +388,39 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                 )}
               </div>
 
+              {item.marketOdds?.books && item.marketOdds.books.length > 0 && (
+                <div className="panel">
+                  <h4 className="panel-title">
+                    <span>{lang === "el" ? "Αποδόσεις ανά Bookmaker" : "Bookmaker Odds Matrix"}</span>
+                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{item.marketOdds.bookmakerCount} books</span>
+                  </h4>
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Bookmaker</th>
+                        <th>1</th>
+                        {isFb && <th>X</th>}
+                        <th>2</th>
+                        <th>O/U {item.marketOdds.totalLine ?? ""}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {item.marketOdds.books.map((b) => (
+                        <tr key={b.bookmaker}>
+                          <td><strong>{b.bookmaker}</strong></td>
+                          <td style={{ fontFamily: "var(--mono)" }}>{b.home?.toFixed(2) ?? "—"}</td>
+                          {isFb && <td style={{ fontFamily: "var(--mono)" }}>{b.draw?.toFixed(2) ?? "—"}</td>}
+                          <td style={{ fontFamily: "var(--mono)" }}>{b.away?.toFixed(2) ?? "—"}</td>
+                          <td style={{ fontFamily: "var(--mono)", fontSize: 11.5 }}>
+                            {b.over ? `${b.over.toFixed(2)}` : "—"} / {b.under ? `${b.under.toFixed(2)}` : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               <div className="panel">
                 <h4 className="panel-title"><span>{isFb ? "1X2 Fair Probabilities" : "Moneyline Fair Probabilities"}</span></h4>
                 <div className="prob-labels" style={{ marginBottom: 6, fontSize: 12.5 }}>

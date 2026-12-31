@@ -23,6 +23,9 @@ dist-ssr/
 # Archives / portable bundles
 *.zip
 
+# Generated frontend bundle served by .NET locally
+backend/MatchPulse.Api/wwwroot/
+
 # OS
 .DS_Store
 Thumbs.db

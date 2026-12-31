@@ -209,6 +209,16 @@ public sealed record PredictionDto(
     List<QuarterProjDto>? Quarters = null
 );
 
+public sealed record BookmakerOddDto(
+    string Bookmaker,
+    double? Home,
+    double? Draw,
+    double? Away,
+    double? TotalLine,
+    double? Over,
+    double? Under
+);
+
 public sealed record MarketOddsDto(
     double? HomeOdd,
     double? DrawOdd,
@@ -225,7 +235,8 @@ public sealed record MarketOddsDto(
     double? OpeningHomeOdd = null,
     double? OpeningAwayOdd = null,
     double? HomeDropPct = null,
-    double? AwayDropPct = null
+    double? AwayDropPct = null,
+    List<BookmakerOddDto>? Books = null
 );
 
 public sealed record MatchWithPredictionDto(

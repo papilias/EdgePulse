@@ -285,6 +285,16 @@ export interface PredictionDto {
   quarters?: QuarterProjDto[];
 }
 
+export interface BookmakerOddDto {
+  bookmaker: string;
+  home?: number;
+  draw?: number;
+  away?: number;
+  totalLine?: number;
+  over?: number;
+  under?: number;
+}
+
 export interface MarketOddsDto {
   homeOdd?: number;
   drawOdd?: number;
@@ -302,6 +312,7 @@ export interface MarketOddsDto {
   openingAwayOdd?: number;
   homeDropPct?: number;
   awayDropPct?: number;
+  books?: BookmakerOddDto[];
 }
 
 export interface MatchWithPredictionDto {
