@@ -3,6 +3,7 @@ import { fetchMatchCenter, simulateMatch } from "../api";
 import { t } from "../i18n";
 import type { Lang, MatchCenterDto, MatchWithPredictionDto, PredictionDto } from "../types";
 import { CompBar, RadarChart, ScoreHeatmap, StrictnessGauge } from "./Charts";
+import { PitchLineups } from "./PitchLineups";
 
 type DrawerTab = "predictions" | "live" | "stats" | "referee" | "h2h";
 
@@ -280,6 +281,10 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                     )}
                   </div>
 
+                  {center && center.lineups && center.lineups.length > 0 && (
+                    <PitchLineups lineups={center.lineups} homeColor={m.home.color} awayColor={m.away.color} />
+                  )}
+
                   {center && center.injuries.length > 0 && (
                     <div className="panel">
                       <h4 className="panel-title">{lang === "el" ? "Απουσίες / Τραυματισμοί" : "Injuries & Absences"}</h4>
@@ -330,7 +335,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
               <div className="panel">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <h4 className="panel-title" style={{ margin: 0 }}>
-                    <span>{lang === "el" ? "Monte Carlo Προσομοίωση Αγώνα (10.000 runs)" : "Monte Carlo Match Simulator (10,000 runs)"}</span>
+                    <span>{lang === "el" ? "Προσομοίωση Αγώνα (10.000 σενάρια)" : "Match Simulator (10,000 runs)"}</span>
                   </h4>
                   <button className="primary-btn btn-sm" onClick={runMonteCarlo}>
                     {lang === "el" ? "Τρέξε Προσομοίωση" : "Run Simulation"}

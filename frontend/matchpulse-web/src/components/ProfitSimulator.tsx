@@ -44,8 +44,8 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
       </section>
       <div className="panel-card" style={{ padding: 18, color: "var(--text-secondary)", fontSize: 13 }}>
         {isEl
-          ? "Τα παραπάνω ποσοστά υπολογίζονται ζωντανά από τα αποθηκευμένα ολοκληρωμένα ματς στη βάση δεδομένων. Για Monte Carlo προσομοίωση (10.000 runs) άνοιξε οποιονδήποτε αγώνα → Προγνωστικά & Μοντέλο."
-          : "All metrics above are calculated live from settled matches stored in the database. For Monte Carlo match simulation (10,000 runs), open any match → Predictions & Model."}
+          ? "Τα παραπάνω ποσοστά υπολογίζονται ζωντανά από τα αποθηκευμένα ολοκληρωμένα ματς στη βάση δεδομένων. Για Προσομοίωση Αγώνα (10.000 σενάρια) άνοιξε οποιονδήποτε αγώνα → Προγνωστικά & Μοντέλο."
+          : "All metrics above are calculated live from settled matches stored in the database. For Match Simulator (10,000 runs), open any match → Predictions & Model."}
       </div>
     </div>
   );

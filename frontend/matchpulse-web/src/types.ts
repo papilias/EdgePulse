@@ -22,6 +22,20 @@ export interface InjuryDto {
   reason: string;
 }
 
+export interface LineupPlayerDto {
+  name: string;
+  number: number;
+  pos: string;
+  grid?: string;
+}
+
+export interface TeamLineupDto {
+  team: string;
+  formation: string;
+  coach?: string;
+  startXi: LineupPlayerDto[];
+}
+
 export interface MatchCenterDto {
   matchId: string;
   sport: string;
@@ -29,6 +43,7 @@ export interface MatchCenterDto {
   teamStats: StatLineDto[];
   players: PlayerStatDto[];
   injuries: InjuryDto[];
+  lineups?: TeamLineupDto[];
 }
 
 export interface HitRateSportDto {

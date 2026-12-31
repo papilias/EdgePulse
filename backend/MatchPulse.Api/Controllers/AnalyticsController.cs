@@ -10,6 +10,8 @@ namespace MatchPulse.Api.Controllers;
 public sealed record StatLineDto(string Label, string Home, string Away);
 public sealed record PlayerStatDto(string Name, string Team, string Primary, string Secondary, string Rating);
 public sealed record InjuryDto(string Player, string Team, string Reason);
+public sealed record LineupPlayerDto(string Name, int Number, string Pos, string? Grid);
+public sealed record TeamLineupDto(string Team, string Formation, string? Coach, List<LineupPlayerDto> StartXi);
 
 public sealed record MatchCenterDto(
     string MatchId,
@@ -17,7 +19,8 @@ public sealed record MatchCenterDto(
     string Source,
     List<StatLineDto> TeamStats,
     List<PlayerStatDto> Players,
-    List<InjuryDto> Injuries
+    List<InjuryDto> Injuries,
+    List<TeamLineupDto>? Lineups = null
 );
 
 public sealed record HitRateSportDto(string Sport, int Total, int Hits, double Pct);
@@ -100,7 +103,7 @@ public sealed partial class AnalyticsController(
         else
             result = new MatchCenterDto(matchId, sport, "No live boxscore provider for this fixture", [], [], []);
 
-        if (db is not null && (result.TeamStats.Count > 0 || result.Players.Count > 0 || result.Injuries.Count > 0))
+        if (db is not null && (result.TeamStats.Count > 0 || result.Players.Count > 0 || result.Injuries.Count > 0 || (result.Lineups?.Count ?? 0) > 0))
         {
             try
             {
@@ -142,11 +145,13 @@ public sealed partial class AnalyticsController(
         var statsTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/statistics?fixture={Uri.EscapeDataString(fid)}", headers, ct);
         var injTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/injuries?fixture={Uri.EscapeDataString(fid)}", headers, ct);
         var playersTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/players?fixture={Uri.EscapeDataString(fid)}", headers, ct);
+        var lineupsTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/lineups?fixture={Uri.EscapeDataString(fid)}", headers, ct);
 
-        await Task.WhenAll(statsTask, injTask, playersTask);
+        await Task.WhenAll(statsTask, injTask, playersTask, lineupsTask);
         using var statsDoc = statsTask.Result;
         using var injDoc = injTask.Result;
         using var playersDoc = playersTask.Result;
+        using var lineupsDoc = lineupsTask.Result;
 
         var teamStats = new List<StatLineDto>();
         if (statsDoc is not null && statsDoc.RootElement.TryGetProperty("response", out var sArr) && sArr.ValueKind == JsonValueKind.Array && sArr.GetArrayLength() >= 2)
@@ -228,13 +233,41 @@ public sealed partial class AnalyticsController(
             players = temp.OrderByDescending(x => x.Rating).Take(14).Select(x => x.Dto).ToList();
         }
 
+        var lineups = new List<TeamLineupDto>();
+        if (lineupsDoc is not null && lineupsDoc.RootElement.TryGetProperty("response", out var lArr) && lArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var teamEntry in lArr.EnumerateArray().Take(2))
+            {
+                var tName = teamEntry.TryGetProperty("team", out var tm) && tm.TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : "";
+                var formation = teamEntry.TryGetProperty("formation", out var fm) && fm.ValueKind == JsonValueKind.String ? fm.GetString() ?? "" : "";
+                var coach = teamEntry.TryGetProperty("coach", out var ch) && ch.ValueKind == JsonValueKind.Object && ch.TryGetProperty("name", out var cn) ? cn.GetString() : null;
+                var startXi = new List<LineupPlayerDto>();
+                if (teamEntry.TryGetProperty("startXI", out var xiArr) && xiArr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var xi in xiArr.EnumerateArray())
+                    {
+                        if (!xi.TryGetProperty("player", out var pl)) continue;
+                        var pName = pl.TryGetProperty("name", out var pn) ? pn.GetString() ?? "" : "";
+                        var num = pl.TryGetProperty("number", out var nb) && nb.ValueKind == JsonValueKind.Number ? nb.GetInt32() : 0;
+                        var pos = pl.TryGetProperty("pos", out var ps) && ps.ValueKind == JsonValueKind.String ? ps.GetString() ?? "" : "";
+                        var grid = pl.TryGetProperty("grid", out var gd) && gd.ValueKind == JsonValueKind.String ? gd.GetString() : null;
+                        if (!string.IsNullOrEmpty(pName))
+                            startXi.Add(new LineupPlayerDto(pName, num, pos, grid));
+                    }
+                }
+                if (startXi.Count > 0)
+                    lineups.Add(new TeamLineupDto(tName, formation, coach, startXi));
+            }
+        }
+
         return new MatchCenterDto(
             matchId,
             "football",
-            teamStats.Count > 0 ? "API-Football v3 (Real Boxscore & Injuries)" : "No live statistics feed for this fixture yet",
+            teamStats.Count > 0 || lineups.Count > 0 ? "API-Football v3 (Real Boxscore, Lineups & Injuries)" : "No live statistics feed for this fixture yet",
             teamStats,
             players,
-            injuries
+            injuries,
+            lineups
         );
     }
 
