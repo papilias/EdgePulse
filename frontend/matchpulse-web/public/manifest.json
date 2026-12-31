@@ -1,0 +1,15 @@
+{
+  "name": "EdgePulse — Live Sports Analytics",
+  "short_name": "EdgePulse",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070a10",
+  "theme_color": "#10b981",
+  "icons": [
+    {
+      "src": "/favicon.webp",
+      "sizes": "512x512",
+      "type": "image/webp"
+    }
+  ]
+}

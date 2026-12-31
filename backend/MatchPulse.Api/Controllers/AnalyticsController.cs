@@ -32,7 +32,9 @@ public sealed record HitRateDto(
     double BestPickPct,
     int WinnerHits,
     double WinnerPct,
-    List<HitRateSportDto> BySport
+    List<HitRateSportDto> BySport,
+    int ClvTracked = 0,
+    double AvgClvPct = 0
 );
 
 [ApiController]
@@ -431,10 +433,26 @@ public sealed partial class AnalyticsController(
                 }
             }
 
+            var clvTracked = 0;
+            double clvSum = 0;
+            var allSnaps = await db.OddsSnapshots.AsNoTracking().OrderBy(x => x.CapturedAt).ToListAsync(ct);
+            foreach (var grp in allSnaps.GroupBy(x => x.MatchId, StringComparer.Ordinal))
+            {
+                var first = grp.First();
+                var last = grp.Last();
+                if (grp.Count() >= 2 && first.HomeOdd is > 1.01 && last.HomeOdd is > 1.01)
+                {
+                    clvSum += ((first.HomeOdd.Value / last.HomeOdd.Value) - 1.0) * 100.0;
+                    clvTracked++;
+                }
+            }
+            var avgClv = clvTracked > 0 ? Math.Round(clvSum / clvTracked, 2) : 0;
+
             var list = bySport.Select(kv => new HitRateSportDto(kv.Key, kv.Value.Total, kv.Value.Hits, kv.Value.Total > 0 ? Math.Round((double)kv.Value.Hits / kv.Value.Total * 100, 1) : 0)).ToList();
             return Ok(new HitRateDto(
                 total, bestHits, total > 0 ? Math.Round((double)bestHits / total * 100, 1) : 0,
-                winHits, total > 0 ? Math.Round((double)winHits / total * 100, 1) : 0, list
+                winHits, total > 0 ? Math.Round((double)winHits / total * 100, 1) : 0, list,
+                clvTracked, avgClv
             ));
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or Npgsql.NpgsqlException)

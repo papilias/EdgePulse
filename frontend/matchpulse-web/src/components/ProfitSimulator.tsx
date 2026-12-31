@@ -35,6 +35,12 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
           <div className="kpi-label">{isEl ? "Επιτυχία 1X2 / ML" : "1X2 / ML Hit Rate"}</div>
           <div className="kpi-value">{hitRate.winnerPct}%</div>
         </div>
+        <div className="kpi-card">
+          <div className="kpi-label">{isEl ? `Μέσο CLV (${hitRate.clvTracked ?? 0} ματς)` : `Avg CLV (${hitRate.clvTracked ?? 0})`}</div>
+          <div className="kpi-value" style={{ color: (hitRate.avgClvPct ?? 0) >= 0 ? "var(--primary-glow)" : "#f87171" }}>
+            {(hitRate.avgClvPct ?? 0) >= 0 ? "+" : ""}{(hitRate.avgClvPct ?? 0).toFixed(2)}%
+          </div>
+        </div>
         {hitRate.bySport.map((s) => (
           <div key={s.sport} className="kpi-card">
             <div className="kpi-label" style={{ textTransform: "uppercase" }}>{s.sport} ({s.hits}/{s.total})</div>

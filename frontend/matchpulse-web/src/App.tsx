@@ -5,6 +5,7 @@ import { MatchRow } from "./components/MatchRow";
 import { ProfitSimulator } from "./components/ProfitSimulator";
 import { SettingsModal } from "./components/SettingsModal";
 import { SlipDrawer } from "./components/SlipDrawer";
+import { TrendsView } from "./components/TrendsView";
 import { t } from "./i18n";
 import type { Lang, MatchWithPredictionDto, ProviderDiagnosticDto, ProviderSettings, SlipItem, TabId } from "./types";
 
@@ -49,7 +50,7 @@ export default function App() {
   }
 
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [drawerTab, setDrawerTab] = useState<"predictions" | "referee">("predictions");
+  const [drawerTab, setDrawerTab] = useState<"predictions" | "stats" | "referee">("predictions");
   const [slipOpen, setSlipOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [slip, setSlip] = useState<SlipItem[]>([]);
@@ -140,11 +141,12 @@ export default function App() {
       if (favOnly && !favLeagues.includes(lKey)) return false;
       const w = isWomens(m);
       if (tab === "value" && !(marketOdds && (marketOdds.bestValuePct ?? -999) > 0)) return false;
+      if (tab === "dropping" && !(marketOdds && ((marketOdds.homeDropPct ?? 0) >= 5 || (marketOdds.awayDropPct ?? 0) >= 5))) return false;
       if (tab === "women" && !w) return false;
       if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks") && w) return false;
       if (tab === "live" && m.status !== "live") return false;
       if (tab === "finished" && m.status !== "finished") return false;
-      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks" || tab === "women" || tab === "value") && status !== "finished" && m.status === "finished") return false;
+      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks" || tab === "women" || tab === "value" || tab === "dropping") && status !== "finished" && m.status === "finished") return false;
       if (tab === "football" && m.sport !== "football") return false;
       if (tab === "nba" && m.sport !== "nba") return false;
       if (tab === "euroleague" && m.sport !== "euroleague") return false;
@@ -152,12 +154,39 @@ export default function App() {
       if (league !== "all" && m.league !== league) return false;
       if (status !== "all" && m.status !== status) return false;
       if (market !== "all" && p.bestPick.category !== market) return false;
-      if (q && !`${m.home.name} ${m.home.shortName} ${m.away.name} ${m.away.shortName} ${m.league} ${m.leagueSlug} ${m.country} ${m.tier} ${m.venue} ${m.referee.name}`.toLowerCase().includes(q)) return false;
+      if (q) {
+        // OddAlerts-style Smart Natural Language Search
+        const hasSmart =
+          q.includes("over 2.5") || q.includes("o2.5") || q === "gg" || q === "btts" ||
+          q === "ev" || q === "value" || q === "drop" || q.includes("πτώσ") ||
+          q === "arb" || q === "surebet" || q === "ref" || q.includes("διαιτ");
+        if (hasSmart) {
+          if ((q.includes("over 2.5") || q.includes("o2.5")) && p.over25 < 0.6) return false;
+          if ((q === "gg" || q === "btts") && p.bttsYes < 0.55) return false;
+          if ((q === "ev" || q === "value") && !(marketOdds && (marketOdds.bestValuePct ?? 0) > 0)) return false;
+          if ((q === "drop" || q.includes("πτώσ")) && !(marketOdds && ((marketOdds.homeDropPct ?? 0) >= 5 || (marketOdds.awayDropPct ?? 0) >= 5))) return false;
+          if (q === "arb" || q === "surebet") {
+            const h = marketOdds?.homeOdd;
+            const d = m.sport === "football" ? marketOdds?.drawOdd : undefined;
+            const a = marketOdds?.awayOdd;
+            if (!h || !a || (m.sport === "football" && !d)) return false;
+            if (1 / h + (m.sport === "football" && d ? 1 / d : 0) + 1 / a >= 1) return false;
+          }
+          if ((q === "ref" || q.includes("διαιτ")) && (m.referee.isEstimated || /\btba\b/i.test(m.referee.name))) return false;
+        } else if (!`${m.home.name} ${m.home.shortName} ${m.away.name} ${m.away.shortName} ${m.league} ${m.leagueSlug} ${m.country} ${m.tier} ${m.venue} ${m.referee.name}`.toLowerCase().includes(q)) {
+          return false;
+        }
+      }
       return true;
     });
 
     return [...list].sort((a, b) => {
       if (tab === "value") return (b.marketOdds?.bestValuePct ?? -999) - (a.marketOdds?.bestValuePct ?? -999);
+      if (tab === "dropping") {
+        const da = Math.max(a.marketOdds?.homeDropPct ?? 0, a.marketOdds?.awayDropPct ?? 0);
+        const db = Math.max(b.marketOdds?.homeDropPct ?? 0, b.marketOdds?.awayDropPct ?? 0);
+        return db - da;
+      }
       if (sort === "confidence") return b.prediction.bestPick.confidence - a.prediction.bestPick.confidence;
       if (sort === "referee") return b.match.referee.strictness - a.match.referee.strictness;
       if (sort === "expected") return b.prediction.expectedTotal - a.prediction.expectedTotal;
@@ -335,7 +364,7 @@ export default function App() {
         </section>
 
         <section className="nav-tabs">
-          {(["all", "live", "value", "football", "nba", "euroleague", "women", "picks", "referees", "simulator", "finished"] as TabId[]).map((id) => (
+          {(["all", "live", "value", "dropping", "trends", "football", "nba", "euroleague", "women", "picks", "referees", "simulator", "finished"] as TabId[]).map((id) => (
             <button key={id} className={`nav-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
               <span>
                 {id === "all"
@@ -344,12 +373,16 @@ export default function App() {
                     ? (lang === "el" ? "Live Τώρα" : "Live Now")
                     : id === "value"
                       ? (lang === "el" ? "Value Bets (+EV)" : "Value Bets (+EV)")
-                      : id === "women"
-                        ? (lang === "el" ? "Γυναίκες" : "Women")
-                        : id === "simulator"
-                          ? (lang === "el" ? "Hit-Rate" : "Hit-Rate")
-                          : id === "finished"
-                            ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
+                      : id === "dropping"
+                        ? (lang === "el" ? "Dropping Odds" : "Dropping Odds")
+                        : id === "trends"
+                          ? (lang === "el" ? "Trends & Streaks" : "Trends & Streaks")
+                          : id === "women"
+                            ? (lang === "el" ? "Γυναίκες" : "Women")
+                            : id === "simulator"
+                              ? (lang === "el" ? "Hit-Rate & CLV" : "Hit-Rate & CLV")
+                              : id === "finished"
+                                ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
                       : id === "football"
                         ? t(lang, "tabFootball")
                         : id === "nba"
@@ -433,6 +466,8 @@ export default function App() {
           </div>
         ) : tab === "simulator" ? (
           <ProfitSimulator lang={lang} />
+        ) : tab === "trends" ? (
+          <TrendsView items={items} lang={lang} onOpen={(id) => { setActiveId(id); setDrawerTab("stats"); }} />
         ) : filtered.length === 0 ? (
           <div className="empty-state">{t(lang, "noMatches")}</div>
         ) : tab === "picks" ? (

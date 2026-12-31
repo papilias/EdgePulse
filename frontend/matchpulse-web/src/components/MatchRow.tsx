@@ -154,6 +154,24 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
                 ↓2: {item.marketOdds.openingAwayOdd.toFixed(2)}→{item.marketOdds.awayOdd.toFixed(2)}
               </span>
             )}
+            {(() => {
+              const h = item.marketOdds.homeOdd;
+              const d = isFb ? item.marketOdds.drawOdd : undefined;
+              const a = item.marketOdds.awayOdd;
+              if (!h || !a || (isFb && !d)) return null;
+              const inv = 1 / h + (isFb && d ? 1 / d : 0) + 1 / a;
+              if (inv >= 1) return null;
+              const arbPct = ((1 / inv) - 1) * 100;
+              return (
+                <span
+                  className="ref-alert-tag"
+                  style={{ background: "rgba(34,211,238,0.18)", color: "#22d3ee", borderColor: "rgba(34,211,238,0.5)" }}
+                  title="Arbitrage / Surebet detected across bookmakers"
+                >
+                  SUREBET +{arbPct.toFixed(1)}%
+                </span>
+              );
+            })()}
           </div>
         )}
       </div>
