@@ -209,7 +209,7 @@ public sealed partial class LiveSportsService(
                 Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),
                 Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng),
                 Referee: DataCatalog.BuildFootballRef(refName ?? "TBA (Model Ref Estimate)", lMeta.Country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
-                H2h: DataCatalog.BuildH2h(homeName, awayName, "football", rng),
+                H2h: [],
                 Origin: new OriginDto("LIVE", $"ESPN Soccer API ({lMeta.Slug})", "Modeled Last-5 splits", refName is not null ? "Official name LIVE from ESPN; historical card averages modeled" : "Official TBA — baseline profile")
             ));
         }
@@ -508,7 +508,7 @@ public sealed partial class LiveSportsService(
                 Home: BuildRealEuroTeam(homeName, rng, opps),
                 Away: BuildRealEuroTeam(awayName, rng, opps),
                 Referee: DataCatalog.BuildBasketballRef(refNames.FirstOrDefault() ?? "EuroLeague Crew TBA", "Europe", "euroleague", dateStr, rng, crew: refNames.Skip(1).Take(2).ToList(), isEstimated: refNames.Count == 0, statsEstimated: true),
-                H2h: realH2h.Count > 0 ? realH2h : DataCatalog.BuildH2h(homeName, awayName, "euroleague", rng),
+                H2h: realH2h,
                 Origin: new OriginDto("LIVE", $"EuroLeague API v2 ({season})", "REAL Last-5 & Season Results (EuroLeague v2)", refNames.Count > 0 ? "Crew names LIVE from EuroLeague API" : "Crew TBA")
             ));
         }
@@ -633,7 +633,13 @@ public sealed partial class LiveSportsService(
                 }
             }
 
-            return DataCatalog.BuildFootballTeam(teamName, 74 + rng.NextInt(14), opps, dateStr, rng);
+            return new TeamStatsDto(
+                Name: teamName, ShortName: DataCatalog.Abbr(teamName), Color: DataCatalog.GetColor(teamName),
+                Strength: 74, Form: [], PointsPerGame: 1.35,
+                GoalsForAvg: 1.35, GoalsAgainstAvg: 1.30, XgForAvg: 1.35, XgAgainstAvg: 1.30,
+                Over25Pct: 50, BttsPct: 50, CleanSheetPct: 25,
+                Last5: []
+            );
         }
 
         foreach (var item in resp.EnumerateArray().Take(120))
@@ -685,7 +691,7 @@ public sealed partial class LiveSportsService(
                 Home: await ResolveRealFootballTeamAsync(homeId, homeName, opps, rng),
                 Away: await ResolveRealFootballTeamAsync(awayId, awayName, opps, rng),
                 Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.5, dateStr, rng, isEstimated: string.IsNullOrEmpty(refName), statsEstimated: true),
-                H2h: DataCatalog.BuildH2h(homeName, awayName, "football", rng),
+                H2h: [],
                 Origin: new OriginDto("LIVE", "API-Football v3 (Global)", "Modeled Last-5 splits", !string.IsNullOrEmpty(refName) ? "Referee name LIVE from API-Football" : "Referee TBA")
             ));
         }
@@ -721,7 +727,7 @@ public sealed partial class LiveSportsService(
                 Home: DataCatalog.BuildFootballTeam(homeName, 76 + rng.NextInt(14), opps, dateStr, rng),
                 Away: DataCatalog.BuildFootballTeam(awayName, 75 + rng.NextInt(14), opps, dateStr, rng),
                 Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
-                H2h: DataCatalog.BuildH2h(homeName, awayName, "football", rng),
+                H2h: [],
                 Origin: new OriginDto("LIVE", "Football-Data.org v4", "Modeled Last-5 splits", refName is not null ? "Referee name LIVE from Football-Data.org" : "Referee TBA")
             ));
         }

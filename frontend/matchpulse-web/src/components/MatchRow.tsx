@@ -136,8 +136,24 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
 
       <div className="match-ref-col">
         {m.referee.isEstimated || /\btba\b/i.test(m.referee.name) ? (
-          <div className="ref-name-line" style={{ color: "var(--text-muted)" }}>
-            <span>{lang === "el" ? "Διαιτητής: Δεν ανακοινώθηκε" : "Referee: Not announced"}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                padding: "4px 10px",
+                borderRadius: 999,
+                fontSize: 11.5,
+                fontWeight: 500,
+                color: "var(--text-secondary)",
+                background: "rgba(30, 42, 63, 0.45)",
+                border: "1px dashed rgba(148, 163, 184, 0.28)"
+              }}
+            >
+              <span style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--text-muted)", opacity: 0.7 }} />
+              {lang === "el" ? "Χωρίς ορισμό διαιτητή" : "Referee pending"}
+            </span>
           </div>
         ) : (
           <>
