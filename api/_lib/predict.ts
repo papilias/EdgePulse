@@ -91,13 +91,13 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
   let pUnder24 = 0;
   for (let k = 0; k <= 23; k++) pUnder24 += poisson(k, expFouls);
   const over235FoulsProb = clamp(1 - pUnder24, 0.12, 0.9);
-  const expCorners = r1(clamp((h.cornersForAvg + a.cornersForAvg + (h.cornersAgainstAvg + a.cornersAgainstAvg) * 0.4) * 0.72, 6.2, 13.8));
+  const expCorners = r1(clamp((h.cornersForAvg + a.cornersForAvg) * 0.92, 6.5, 11.8));
   let pUnder10 = 0;
   for (let k = 0; k <= 9; k++) pUnder10 += poisson(k, expCorners);
-  const over95CornersProb = clamp(1 - pUnder10, 0.1, 0.9);
+  const over95CornersProb = clamp(1 - pUnder10, 0.1, 0.85);
   let pUnder9 = 0;
   for (let k = 0; k <= 8; k++) pUnder9 += poisson(k, expCorners);
-  const over85CornersProb = clamp(1 - pUnder9, 0.15, 0.92);
+  const over85CornersProb = clamp(1 - pUnder9, 0.15, 0.86);
   const penProb = r1(clamp(r.penaltiesPerGame * 100 * (0.75 + 0.25 * refW), 8, 58));
   const redProb = clamp((r.redPerGame + h.redAvg + a.redAvg) * 0.55 * refW, 0.08, 0.48);
 
@@ -117,9 +117,9 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
     { category: "totals", label: "Over 2.5 Goals", shortLabel: "Over 2.5", prob: pO25, score: pO25, reason: isEl ? `Συνολικό xG ${r2(lamH + lamA)}` : `Combined xG ${r2(lamH + lamA)}` },
     { category: "totals", label: "Under 2.5 Goals", shortLabel: "Under 2.5", prob: 1 - pO25, score: 1 - pO25, reason: isEl ? `Σφιχτές άμυνες (xG ${r2(lamH + lamA)})` : `Tight defenses (xG ${r2(lamH + lamA)})` },
     { category: "btts", label: isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", shortLabel: "GG", prob: pBtts, score: pBtts, reason: isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede" },
-    { category: "corners", label: "Over 8.5 Corners", shortLabel: "O 8.5 Κόρνερ", prob: over85CornersProb, score: over85CornersProb - 0.06, reason: isEl ? `Εκτιμώμενα κόρνερ: ${expCorners}` : `Expected corners: ${expCorners}` },
-    { category: "cards", label: "Over 4.5 Cards", shortLabel: "O 4.5 Κάρτες", prob: over45CardsProb, score: over45CardsProb + (r.yellowPerGame >= 5.2 ? 0.06 : 0), reason: isEl ? `Μ.Ο. καρτών: ${expYellows} YC/ματς` : `Expected cards: ${expYellows} YC/game` },
-    { category: "cards", label: "Over 23.5 Fouls", shortLabel: "O 23.5 Φάουλ", prob: over235FoulsProb, score: over235FoulsProb - 0.05, reason: isEl ? `Εκτιμώμενα φάουλ: ${expFouls}` : `Expected fouls: ${expFouls}` },
+    { category: "corners", label: "Over 8.5 Corners", shortLabel: "O 8.5 Κόρνερ", prob: over85CornersProb, score: over85CornersProb - 0.18, reason: isEl ? `Εκτιμώμενα κόρνερ: ${expCorners}` : `Expected corners: ${expCorners}` },
+    { category: "cards", label: "Over 4.5 Cards", shortLabel: "O 4.5 Κάρτες", prob: over45CardsProb, score: over45CardsProb + (r.yellowPerGame >= 5.2 ? 0.04 : -0.06), reason: isEl ? `Μ.Ο. καρτών: ${expYellows} YC/ματς` : `Expected cards: ${expYellows} YC/game` },
+    { category: "cards", label: "Over 23.5 Fouls", shortLabel: "O 23.5 Φάουλ", prob: over235FoulsProb, score: over235FoulsProb - 0.18, reason: isEl ? `Εκτιμώμενα φάουλ: ${expFouls}` : `Expected fouls: ${expFouls}` },
     { category: "handicap", label: ahLine, shortLabel: ahLine, prob: clamp(Math.max(pHome, pAway) - (ahLine.includes("-1.5") ? 0.18 : 0.02), 0.3, 0.85), score: clamp(Math.max(pHome, pAway) - 0.1, 0.25, 0.8), reason: isEl ? `Διαφορά xG ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` : `xG margin ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` }
   ];
   if (penProb >= 35) candidates.push({ category: "cards", label: isEl ? "Καταλογισμός Πέναλτι (Ναι)" : "Penalty Awarded (Yes)", shortLabel: "Πέναλτι", prob: penProb / 100, score: penProb / 100, reason: isEl ? `Υψηλό ποσοστό πέναλτι: ${penProb}%` : `High penalty rate: ${penProb}%` });

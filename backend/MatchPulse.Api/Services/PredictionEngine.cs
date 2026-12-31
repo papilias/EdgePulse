@@ -113,13 +113,13 @@ public sealed class PredictionEngine
         for (var k = 0; k <= 23; k++) pUnder24Fouls += Poisson(k, expFouls);
         var over235FoulsProb = Clamp(1 - pUnder24Fouls, 0.12, 0.90);
 
-        var expCorners = R1(Clamp((h.CornersForAvg + a.CornersForAvg + (h.CornersAgainstAvg + a.CornersAgainstAvg) * 0.4) * 0.72, 6.2, 13.8));
+        var expCorners = R1(Clamp((h.CornersForAvg + a.CornersForAvg) * 0.92, 6.5, 11.8));
         double pUnder10Corners = 0;
         for (var k = 0; k <= 9; k++) pUnder10Corners += Poisson(k, expCorners);
-        var over95CornersProb = Clamp(1 - pUnder10Corners, 0.1, 0.9);
+        var over95CornersProb = Clamp(1 - pUnder10Corners, 0.1, 0.85);
         double pUnder9Corners = 0;
         for (var k = 0; k <= 8; k++) pUnder9Corners += Poisson(k, expCorners);
-        var over85CornersProb = Clamp(1 - pUnder9Corners, 0.15, 0.92);
+        var over85CornersProb = Clamp(1 - pUnder9Corners, 0.15, 0.86);
 
         var penProb = R1(Clamp(r.PenaltiesPerGame * 100 * (0.75 + 0.25 * refW), 8, 58));
         var redProb = Clamp((r.RedPerGame + h.RedAvg + a.RedAvg) * 0.55 * refW, 0.08, 0.48);
@@ -141,9 +141,9 @@ public sealed class PredictionEngine
             new("totals", "Over 2.5 Goals", "Over 2.5", pO25, pO25, isEl ? $"Συνολικό xG {R2(lamH + lamA)}" : $"Combined xG {R2(lamH + lamA)}"),
             new("totals", "Under 2.5 Goals", "Under 2.5", 1 - pO25, 1 - pO25, isEl ? $"Σφιχτές άμυνες (xG {R2(lamH + lamA)})" : $"Tight defenses (xG {R2(lamH + lamA)})"),
             new("btts", isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", "GG", pBtts, pBtts, isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede"),
-            new("corners", "Over 8.5 Corners", "O 8.5 Κόρνερ", over85CornersProb, over85CornersProb - 0.06, isEl ? $"Εκτιμώμενα κόρνερ: {expCorners}" : $"Expected corners: {expCorners}"),
-            new("cards", "Over 4.5 Cards", "O 4.5 Κάρτες", over45CardsProb, over45CardsProb + (r.YellowPerGame >= 5.2 ? 0.06 : 0), isEl ? $"Μ.Ο. καρτών: {expYellows} YC/ματς" : $"Expected cards: {expYellows} YC/game"),
-            new("cards", "Over 23.5 Fouls", "O 23.5 Φάουλ", over235FoulsProb, over235FoulsProb - 0.05, isEl ? $"Εκτιμώμενα φάουλ: {expFouls}" : $"Expected fouls: {expFouls}"),
+            new("corners", "Over 8.5 Corners", "O 8.5 Κόρνερ", over85CornersProb, over85CornersProb - 0.18, isEl ? $"Εκτιμώμενα κόρνερ: {expCorners}" : $"Expected corners: {expCorners}"),
+            new("cards", "Over 4.5 Cards", "O 4.5 Κάρτες", over45CardsProb, over45CardsProb + (r.YellowPerGame >= 5.2 ? 0.04 : -0.06), isEl ? $"Μ.Ο. καρτών: {expYellows} YC/ματς" : $"Expected cards: {expYellows} YC/game"),
+            new("cards", "Over 23.5 Fouls", "O 23.5 Φάουλ", over235FoulsProb, over235FoulsProb - 0.18, isEl ? $"Εκτιμώμενα φάουλ: {expFouls}" : $"Expected fouls: {expFouls}"),
             new("handicap", ahLine, ahLine, Clamp(Math.Max(pHome, pAway) - (ahLine.Contains("-1.5", StringComparison.Ordinal) ? 0.18 : 0.02), 0.3, 0.85), Clamp(Math.Max(pHome, pAway) - 0.1, 0.25, 0.8), isEl ? $"Διαφορά xG {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}" : $"xG margin {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}")
         };
 
