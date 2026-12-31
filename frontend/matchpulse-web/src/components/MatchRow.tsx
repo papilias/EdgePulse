@@ -39,9 +39,27 @@ function FormDots({ form }: { form: string[] }) {
   );
 }
 
+function gradePick(item: MatchWithPredictionDto): boolean | null {
+  const { match: m, prediction: p } = item;
+  if (m.status !== "finished" || !m.score) return null;
+  const hg = m.score.home;
+  const ag = m.score.away;
+  const lbl = p.bestPick.shortLabel.toUpperCase();
+  if (lbl.startsWith("1X")) return hg >= ag;
+  if (lbl.startsWith("X2")) return ag >= hg;
+  if (lbl.startsWith("1") || lbl.startsWith(`ML ${m.home.shortName.toUpperCase()}`)) return hg > ag;
+  if (lbl.startsWith("2") || lbl.startsWith(`ML ${m.away.shortName.toUpperCase()}`)) return ag > hg;
+  if (lbl.includes("OVER 1.5")) return hg + ag >= 2;
+  if (lbl.includes("OVER 2.5")) return hg + ag >= 3;
+  if (lbl.includes("UNDER 2.5")) return hg + ag <= 2;
+  if (lbl.includes("GG")) return hg > 0 && ag > 0;
+  return null;
+}
+
 export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
   const { match: m, prediction: p } = item;
   const isFb = m.sport === "football";
+  const pickWon = gradePick(item);
   const hPct = Math.round(p.homeProb * 100);
   const dPct = isFb ? Math.round(p.drawProb * 100) : 0;
   const aPct = Math.max(0, 100 - hPct - dPct);
@@ -107,8 +125,17 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
       </div>
 
       <div className="match-pred-col">
-        <div className={`pick-badge ${p.bestPick.confidence >= 70 ? "high" : ""}`}>
-          <span>{p.bestPick.shortLabel}</span>
+        <div
+          className={`pick-badge ${p.bestPick.confidence >= 70 ? "high" : ""}`}
+          style={
+            pickWon === true
+              ? { background: "rgba(16,185,129,0.22)", borderColor: "#34d399", color: "#6ee7b7" }
+              : pickWon === false
+                ? { background: "rgba(239,68,68,0.18)", borderColor: "#f87171", color: "#fca5a5" }
+                : undefined
+          }
+        >
+          <span>{pickWon === true ? "✓ " : pickWon === false ? "✗ " : ""}{p.bestPick.shortLabel}</span>
           <span className="pick-conf">{p.bestPick.confidence}%</span>
         </div>
         <div className="pick-meta">

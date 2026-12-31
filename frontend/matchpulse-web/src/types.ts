@@ -1,6 +1,6 @@
 export type Lang = "el" | "en";
 export type Sport = "football" | "nba" | "euroleague";
-export type TabId = "all" | "live" | "value" | "dropping" | "trends" | "football" | "nba" | "euroleague" | "women" | "picks" | "referees" | "simulator" | "finished";
+export type TabId = "all" | "live" | "value" | "dropping" | "trends" | "fun" | "football" | "nba" | "euroleague" | "women" | "picks" | "referees" | "simulator" | "finished";
 
 export interface StatLineDto {
   label: string;

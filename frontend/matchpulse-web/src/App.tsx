@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchSlate } from "./api";
+import { FunBetsView } from "./components/FunBetsView";
 import { MatchDetailDrawer } from "./components/MatchDetailDrawer";
 import { MatchRow } from "./components/MatchRow";
 import { ProfitSimulator } from "./components/ProfitSimulator";
@@ -364,7 +365,7 @@ export default function App() {
         </section>
 
         <section className="nav-tabs">
-          {(["all", "live", "value", "dropping", "trends", "football", "nba", "euroleague", "women", "picks", "referees", "simulator", "finished"] as TabId[]).map((id) => (
+          {(["all", "live", "value", "dropping", "trends", "fun", "football", "nba", "euroleague", "women", "picks", "referees", "simulator", "finished"] as TabId[]).map((id) => (
             <button key={id} className={`nav-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
               <span>
                 {id === "all"
@@ -377,7 +378,9 @@ export default function App() {
                         ? (lang === "el" ? "Dropping Odds" : "Dropping Odds")
                         : id === "trends"
                           ? (lang === "el" ? "Trends & Streaks" : "Trends & Streaks")
-                          : id === "women"
+                          : id === "fun"
+                            ? (lang === "el" ? "Fun Bets" : "Fun Bets")
+                            : id === "women"
                             ? (lang === "el" ? "Γυναίκες" : "Women")
                             : id === "simulator"
                               ? (lang === "el" ? "Hit-Rate & CLV" : "Hit-Rate & CLV")
@@ -468,6 +471,8 @@ export default function App() {
           <ProfitSimulator lang={lang} />
         ) : tab === "trends" ? (
           <TrendsView items={items} lang={lang} onOpen={(id) => { setActiveId(id); setDrawerTab("stats"); }} />
+        ) : tab === "fun" ? (
+          <FunBetsView items={items} lang={lang} onOpen={(id) => { setActiveId(id); setDrawerTab("predictions"); }} />
         ) : filtered.length === 0 ? (
           <div className="empty-state">{t(lang, "noMatches")}</div>
         ) : tab === "picks" ? (
