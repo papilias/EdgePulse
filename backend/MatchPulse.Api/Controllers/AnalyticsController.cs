@@ -419,6 +419,7 @@ public sealed partial class AnalyticsController(
                         : lbl.StartsWith("X2", StringComparison.Ordinal) ? (ag >= hg)
                         : lbl.StartsWith('1') || lbl.StartsWith($"ML {it.Match.Home.ShortName.ToUpperInvariant()}", StringComparison.Ordinal) ? (hg > ag)
                         : lbl.StartsWith('2') || lbl.StartsWith($"ML {it.Match.Away.ShortName.ToUpperInvariant()}", StringComparison.Ordinal) ? (ag > hg)
+                        : lbl.Contains("OVER 1.5", StringComparison.Ordinal) ? (hg + ag >= 2)
                         : lbl.Contains("OVER 2.5", StringComparison.Ordinal) ? (hg + ag >= 3)
                         : lbl.Contains("UNDER 2.5", StringComparison.Ordinal) ? (hg + ag <= 2)
                         : lbl.Contains("GG", StringComparison.Ordinal) ? (hg > 0 && ag > 0)

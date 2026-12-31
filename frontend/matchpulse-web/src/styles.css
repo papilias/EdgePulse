@@ -568,8 +568,36 @@ html, body {
   transform: translateY(0);
 }
 
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton-card {
+  height: 76px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: linear-gradient(90deg, rgba(18,27,43,0.9) 25%, rgba(30,45,68,0.9) 50%, rgba(18,27,43,0.9) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+  margin-bottom: 10px;
+}
+
+.fav-league-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: color 0.15s, transform 0.15s;
+}
+.fav-league-btn:hover { color: #facc15; transform: scale(1.12); }
+.fav-league-btn.active { color: #facc15; }
+
 @media (prefers-reduced-motion: reduce) {
-  .kpi-card, .scroll-reveal, .brand-accent.pulse-word {
+  .kpi-card, .scroll-reveal, .brand-accent.pulse-word, .skeleton-card {
     animation: none !important;
     transition: none !important;
     opacity: 1 !important;

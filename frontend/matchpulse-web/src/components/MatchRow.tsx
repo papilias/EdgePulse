@@ -117,10 +117,15 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
         </div>
         {item.marketOdds && (item.marketOdds.homeOdd || item.marketOdds.awayOdd) && (
           <div className="pick-meta" style={{ marginTop: 3, gap: 6, flexWrap: "wrap" }}>
-            <span title={`${lang === "el" ? "Καλύτερες αποδόσεις αγοράς" : "Best market odds"} (${item.marketOdds.bookmakerCount} bookmakers)`} style={{ color: "var(--text-secondary)" }}>
+            <span
+              title={`${lang === "el" ? "Καλύτερες αποδόσεις αγοράς" : "Best market odds"} (${item.marketOdds.bookmakerCount} bookmakers)${item.marketOdds.bestHomeBook ? ` • 1: ${item.marketOdds.bestHomeBook}` : ""}${item.marketOdds.bestAwayBook ? ` • 2: ${item.marketOdds.bestAwayBook}` : ""}`}
+              style={{ color: "var(--text-secondary)" }}
+            >
               {lang === "el" ? "Αγορά" : "Market"}: {item.marketOdds.homeOdd?.toFixed(2) ?? "—"}
+              {item.marketOdds.bestHomeBook ? <small style={{ opacity: 0.72 }}> ({item.marketOdds.bestHomeBook})</small> : null}
               {isFb && item.marketOdds.drawOdd ? ` / ${item.marketOdds.drawOdd.toFixed(2)}` : ""}
               {` / ${item.marketOdds.awayOdd?.toFixed(2) ?? "—"}`}
+              {item.marketOdds.bestAwayBook ? <small style={{ opacity: 0.72 }}> ({item.marketOdds.bestAwayBook})</small> : null}
             </span>
             {item.marketOdds.bestValuePct !== undefined && item.marketOdds.bestValuePct >= 5 && (
               <span

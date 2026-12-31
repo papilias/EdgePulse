@@ -30,6 +30,23 @@ export default function App() {
   const [market, setMarket] = useState("all");
   const [sort, setSort] = useState("time");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [favOnly, setFavOnly] = useState(false);
+  const [favLeagues, setFavLeagues] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem("edgepulse_fav_leagues");
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  function toggleFavLeague(key: string) {
+    setFavLeagues((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      try { window.localStorage.setItem("edgepulse_fav_leagues", JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<"predictions" | "referee">("predictions");
@@ -119,6 +136,8 @@ export default function App() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter(({ match: m, prediction: p, marketOdds }) => {
+      const lKey = `${m.sport}|${m.country}|${m.league}`;
+      if (favOnly && !favLeagues.includes(lKey)) return false;
       const w = isWomens(m);
       if (tab === "value" && !(marketOdds && (marketOdds.bestValuePct ?? -999) > 0)) return false;
       if (tab === "women" && !w) return false;
@@ -179,12 +198,14 @@ export default function App() {
     };
 
     return [...map.entries()].sort((a, b) => {
-      const ra = leagueRank(a[1][0].match);
-      const rb = leagueRank(b[1][0].match);
+      const aFav = favLeagues.includes(a[0]) ? -1000 : 0;
+      const bFav = favLeagues.includes(b[0]) ? -1000 : 0;
+      const ra = aFav + leagueRank(a[1][0].match);
+      const rb = bFav + leagueRank(b[1][0].match);
       if (ra !== rb) return ra - rb;
       return a[1][0].match.league.localeCompare(b[1][0].match.league);
     });
-  }, [filtered]);
+  }, [filtered, favLeagues]);
 
   const activeItem = useMemo(() => items.find((x) => x.match.id === activeId) ?? null, [items, activeId]);
 
@@ -388,14 +409,29 @@ export default function App() {
             </select>
           </div>
           <div className="filter-actions">
-            <button className="ghost-btn btn-sm" onClick={() => { setCountry("all"); setLeague("all"); setStatus("all"); setMarket("all"); setSort("time"); setSearch(""); }}>
+            <button
+              className={`ghost-btn btn-sm ${favOnly ? "active" : ""}`}
+              style={favOnly ? { borderColor: "#facc15", color: "#facc15" } : undefined}
+              onClick={() => setFavOnly((v) => !v)}
+              title={lang === "el" ? "Εμφάνιση μόνο αγαπημένων πρωταθλημάτων" : "Show favorite leagues only"}
+            >
+              ★ {lang === "el" ? "Αγαπημένες" : "Favorites"} ({favLeagues.length})
+            </button>
+            <button className="ghost-btn btn-sm" onClick={() => { setCountry("all"); setLeague("all"); setStatus("all"); setMarket("all"); setSort("time"); setSearch(""); setFavOnly(false); }}>
               {t(lang, "resetFilters")}
             </button>
             <button className="ghost-btn btn-sm" onClick={exportAllJson}>{t(lang, "exportJson")}</button>
           </div>
         </section>
 
-        {tab === "simulator" ? (
+        {syncing && items.length === 0 ? (
+          <div style={{ marginTop: 12 }}>
+            <div className="skeleton-card" />
+            <div className="skeleton-card" />
+            <div className="skeleton-card" />
+            <div className="skeleton-card" />
+          </div>
+        ) : tab === "simulator" ? (
           <ProfitSimulator lang={lang} />
         ) : filtered.length === 0 ? (
           <div className="empty-state">{t(lang, "noMatches")}</div>
@@ -451,6 +487,17 @@ export default function App() {
                   }
                 >
                   <div className="league-title-wrap">
+                    <button
+                      type="button"
+                      className={`fav-league-btn ${favLeagues.includes(key) ? "active" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFavLeague(key);
+                      }}
+                      title={lang === "el" ? "Καρφίτσωμα πρωταθλήματος" : "Pin favorite league"}
+                    >
+                      {favLeagues.includes(key) ? "★" : "☆"}
+                    </button>
                     <span className={`sport-chip chip-${m.sport}`}>{m.sport}</span>
                     <span className="league-flag">{m.flag}</span>
                     <span className="league-name">{m.league}</span>
