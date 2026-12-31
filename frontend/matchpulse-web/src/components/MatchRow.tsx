@@ -39,9 +39,12 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
       <div className="match-time-col">
         <span className="match-clock">{m.time}</span>
         <span className={`match-status-pill st-${m.status}`}>
-          {m.status === "live" ? `● ${m.minute ?? "LIVE"}` : m.status === "finished" ? "FT" : lang === "el" ? "ΠΡΟΣΕΧΩΣ" : "PRE"}
+          {m.status === "live"
+            ? (m.minute && m.minute !== "LIVE" ? `● LIVE ${m.minute}` : "● LIVE")
+            : m.status === "finished"
+              ? "FT"
+              : lang === "el" ? "ΠΡΟΣΕΧΩΣ" : "PRE"}
         </span>
-        <span className={`origin-mini ${m.origin.mode === "LIVE" ? "live" : ""}`}>{m.origin.mode}</span>
       </div>
 
       <div className="match-teams-col">
