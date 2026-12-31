@@ -217,15 +217,39 @@ public sealed partial class LiveSportsService(
         return list;
     }
 
+    private static string FormatAthensDate(string? iso)
+    {
+        if (string.IsNullOrEmpty(iso)) return "";
+        return DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto)
+            ? TimeZoneInfo.ConvertTime(dto, AthensTz).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : "";
+    }
+
     private async Task<List<MatchDto>> FetchEspnNbaAsync(string dateStr, string ymd, CancellationToken ct)
     {
-        using var doc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={ymd}", null, ct);
-        if (doc is null || !doc.RootElement.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Array)
-            return [];
+        var dt = DateOnly.ParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var prevYmd = dt.AddDays(-1).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
 
+        // Fetch previous US Eastern day + requested day so early-morning Athens games (00:00-06:00) land on the exact Athens date
+        using var docPrev = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={prevYmd}", null, ct);
+        using var docCur = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={ymd}", null, ct);
+
+        var rawEvents = new List<JsonElement>();
+        if (docPrev is not null && docPrev.RootElement.TryGetProperty("events", out var evPrev) && evPrev.ValueKind == JsonValueKind.Array)
+            foreach (var e in evPrev.EnumerateArray()) rawEvents.Add(e);
+        if (docCur is not null && docCur.RootElement.TryGetProperty("events", out var evCur) && evCur.ValueKind == JsonValueKind.Array)
+            foreach (var e in evCur.EnumerateArray()) rawEvents.Add(e);
+
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var list = new List<MatchDto>();
-        foreach (var ev in events.EnumerateArray().Take(20))
+        foreach (var ev in rawEvents)
         {
+            var rawEvDate = ev.TryGetProperty("date", out var dElCheck) ? dElCheck.GetString() : null;
+            if (!string.Equals(FormatAthensDate(rawEvDate), dateStr, StringComparison.Ordinal))
+                continue;
+            var evIdCheck = ev.TryGetProperty("id", out var idChk) ? idChk.GetString() ?? "" : "";
+            if (!string.IsNullOrEmpty(evIdCheck) && !seenIds.Add(evIdCheck))
+                continue;
             if (!ev.TryGetProperty("competitions", out var comps) || comps.GetArrayLength() == 0) continue;
             var cArr = comps[0].GetProperty("competitors");
             var homeEl = cArr[0];
@@ -429,7 +453,8 @@ public sealed partial class LiveSportsService(
         {
             var g = ag.Raw;
             var gDate = ag.Date;
-            if (!gDate.StartsWith(dateStr, StringComparison.Ordinal)) continue;
+            var gUtcDate = g.TryGetProperty("utcDate", out var gud) && !string.IsNullOrWhiteSpace(gud.GetString()) ? gud.GetString() : gDate;
+            if (!string.Equals(FormatAthensDate(gUtcDate), dateStr, StringComparison.Ordinal)) continue;
 
             var code = g.TryGetProperty("gameCode", out var gc) ? gc.GetInt32() : 0;
             var homeName = ag.Home;
@@ -473,8 +498,6 @@ public sealed partial class LiveSportsService(
                 ))
                 .ToList();
 
-            var gUtcDate = g.TryGetProperty("utcDate", out var gud) && !string.IsNullOrWhiteSpace(gud.GetString()) ? gud.GetString() : gDate;
-
             list.Add(new MatchDto(
                 Id: $"el-{season}-{code}", Sport: "euroleague", League: "EuroLeague", LeagueSlug: "euroleague",
                 Country: "Europe", Flag: "🇪🇺", Tier: "EL", Date: dateStr, Time: FormatTime(gUtcDate),
@@ -495,7 +518,7 @@ public sealed partial class LiveSportsService(
     private async Task<List<MatchDto>> FetchApiFootballAsync(string dateStr, string apiKey, CancellationToken ct)
     {
         var headers = new Dictionary<string, string> { ["x-apisports-key"] = apiKey };
-        using var doc = await FetchJsonAsync($"https://v3.football.api-sports.io/fixtures?date={dateStr}", headers, ct);
+        using var doc = await FetchJsonAsync($"https://v3.football.api-sports.io/fixtures?date={dateStr}&timezone=Europe/Athens", headers, ct);
         if (doc is null || !doc.RootElement.TryGetProperty("response", out var resp) || resp.ValueKind != JsonValueKind.Array)
             return [];
 
