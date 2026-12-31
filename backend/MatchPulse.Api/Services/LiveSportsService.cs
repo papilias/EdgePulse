@@ -150,7 +150,7 @@ public sealed partial class LiveSportsService(
             return [];
 
         var list = new List<MatchDto>();
-        foreach (var ev in events.EnumerateArray().Take(120))
+        foreach (var ev in events.EnumerateArray().Take(300))
         {
             if (!ev.TryGetProperty("competitions", out var comps) || comps.GetArrayLength() == 0) continue;
             var comp = comps[0];
