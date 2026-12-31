@@ -1,25 +1,70 @@
 using System.Globalization;
+using System.Text.Json;
+using MatchPulse.Api.Data;
 using MatchPulse.Api.Models;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace MatchPulse.Api.Services;
 
-public sealed class MatchAggregatorService(
+public sealed partial class MatchAggregatorService(
     LiveSportsService liveSports,
     OddsService oddsService,
     PredictionEngine predictor,
     IMemoryCache cache,
-    IConfiguration config)
+    IConfiguration config,
+    ILogger<MatchAggregatorService> logger,
+    MatchPulseDbContext? db = null)
 {
+    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Loaded slate {CacheKey} from PostgreSQL cache (age {AgeMinutes:F1}m)")]
+    private partial void LogDbCacheHit(string cacheKey, double ageMinutes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "PostgreSQL cache operation failed: {Msg}")]
+    private partial void LogDbCacheError(string msg);
+
     public async Task<SlateResponseDto> GetSlateAsync(
         string dateStr, bool forceLive, bool useFallback, string lang,
         string? apiFootballKey, string? footballDataKey, string? euroSeason, CancellationToken ct)
     {
         var hasCustomKey = !string.IsNullOrEmpty(apiFootballKey) || !string.IsNullOrEmpty(footballDataKey);
         var cacheKey = $"slate:{dateStr}:{lang}:{(useFallback ? 1 : 0)}:{(forceLive ? 1 : 0)}";
+        var todayStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var defaultTtl = string.Equals(dateStr, todayStr, StringComparison.Ordinal) ? 15 : 60;
+        var ttl = Math.Clamp(config.GetValue("MatchPulse:CacheMinutes", defaultTtl), 1, 1440);
 
         if (!hasCustomKey && cache.TryGetValue(cacheKey, out SlateResponseDto? cached) && cached is not null)
             return cached;
+
+        // Check Neon PostgreSQL persistent cache before hitting external APIs
+        if (!hasCustomKey && db is not null)
+        {
+            try
+            {
+                var row = await db.DailySlates.AsNoTracking().FirstOrDefaultAsync(x => x.CacheKey == cacheKey, ct);
+                if (row is not null)
+                {
+                    var age = DateTimeOffset.UtcNow - row.UpdatedAt;
+                    if (age.TotalMinutes < ttl)
+                    {
+                        var fromDb = JsonSerializer.Deserialize<SlateResponseDto>(row.PayloadJson, JsonOpts);
+                        if (fromDb is not null)
+                        {
+                            LogDbCacheHit(cacheKey, age.TotalMinutes);
+                            var remaining = TimeSpan.FromMinutes(ttl) - age;
+                            if (remaining > TimeSpan.Zero)
+                                cache.Set(cacheKey, fromDb, remaining);
+                            return fromDb;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JsonException or Npgsql.NpgsqlException)
+            {
+                LogDbCacheError(ex.Message);
+            }
+        }
 
         var mode = "DEMO";
         var diagnostics = new List<ProviderDiagnosticDto>();
@@ -89,11 +134,65 @@ public sealed class MatchAggregatorService(
             Items: items
         );
 
-        var todayStr = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var defaultTtl = string.Equals(dateStr, todayStr, StringComparison.Ordinal) ? 15 : 60;
-        var ttl = Math.Clamp(config.GetValue("MatchPulse:CacheMinutes", defaultTtl), 1, 1440);
         if (!hasCustomKey)
+        {
             cache.Set(cacheKey, response, TimeSpan.FromMinutes(ttl));
+
+            if (db is not null)
+            {
+                try
+                {
+                    var payloadJson = JsonSerializer.Serialize(response, JsonOpts);
+                    var existing = await db.DailySlates.FirstOrDefaultAsync(x => x.CacheKey == cacheKey, ct);
+                    if (existing is null)
+                    {
+                        db.DailySlates.Add(new DailySlateEntity
+                        {
+                            CacheKey = cacheKey,
+                            Date = dateStr,
+                            Lang = lang,
+                            Mode = mode,
+                            PayloadJson = payloadJson,
+                            UpdatedAt = DateTimeOffset.UtcNow
+                        });
+                    }
+                    else
+                    {
+                        existing.Mode = mode;
+                        existing.PayloadJson = payloadJson;
+                        existing.UpdatedAt = DateTimeOffset.UtcNow;
+                    }
+
+                    // Persist odds snapshots for Dropping Odds & historical backtesting
+                    var now = DateTimeOffset.UtcNow;
+                    foreach (var it in items)
+                    {
+                        if (it.MarketOdds is null) continue;
+                        db.OddsSnapshots.Add(new OddsSnapshotEntity
+                        {
+                            MatchId = it.Match.Id,
+                            Sport = it.Match.Sport,
+                            HomeTeam = it.Match.Home.Name,
+                            AwayTeam = it.Match.Away.Name,
+                            HomeOdd = it.MarketOdds.HomeOdd,
+                            DrawOdd = it.MarketOdds.DrawOdd,
+                            AwayOdd = it.MarketOdds.AwayOdd,
+                            TotalLine = it.MarketOdds.TotalLine,
+                            OverOdd = it.MarketOdds.OverOdd,
+                            UnderOdd = it.MarketOdds.UnderOdd,
+                            BookmakerCount = it.MarketOdds.BookmakerCount,
+                            CapturedAt = now
+                        });
+                    }
+
+                    await db.SaveChangesAsync(ct);
+                }
+                catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Npgsql.NpgsqlException)
+                {
+                    LogDbCacheError(ex.Message);
+                }
+            }
+        }
 
         return response;
     }

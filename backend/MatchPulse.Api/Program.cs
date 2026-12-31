@@ -1,9 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
+using MatchPulse.Api.Data;
 using MatchPulse.Api.Middleware;
 using MatchPulse.Api.Services;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -97,6 +99,13 @@ builder.Services.AddHsts(options =>
     options.MaxAge = TimeSpan.FromDays(365);
 });
 
+// Optional Neon PostgreSQL database (configured via dotnet user-secrets / env var)
+var dbConn = builder.Configuration.GetConnectionString("MatchPulseDb");
+if (!string.IsNullOrWhiteSpace(dbConn))
+{
+    builder.Services.AddDbContext<MatchPulseDbContext>(opts => opts.UseNpgsql(dbConn));
+}
+
 builder.Services.AddSingleton<PredictionEngine>();
 builder.Services.AddSingleton<SafeHttpGuard>();
 builder.Services.AddScoped<OddsService>();
@@ -104,6 +113,14 @@ builder.Services.AddScoped<LiveSportsService>();
 builder.Services.AddScoped<MatchAggregatorService>();
 
 var app = builder.Build();
+
+// Ensure Postgres tables exist when connection string is configured
+if (!string.IsNullOrWhiteSpace(dbConn))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<MatchPulseDbContext>();
+    await db.Database.EnsureCreatedAsync();
+}
 
 app.UseExceptionHandler(); // Returns RFC 7807 ProblemDetails without leaking stack traces
 
