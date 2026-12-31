@@ -11,8 +11,8 @@
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
 
-  --football: #10b981;
-  --football-soft: rgba(16, 185, 129, 0.14);
+  --football: oklch(0.79 0.14 172);
+  --football-soft: color-mix(in oklab, oklch(0.79 0.14 172) 15%, transparent);
   --nba: #f97316;
   --nba-soft: rgba(249, 115, 22, 0.14);
   --euro: #38bdf8;
@@ -23,7 +23,10 @@
   --danger-soft: rgba(239, 68, 68, 0.14);
   --purple: #a78bfa;
   --purple-soft: rgba(167, 139, 250, 0.14);
-  --accent: #22d3ee;
+  /* Neon Mint palette matched to ipapadodimas.eu */
+  --accent: oklch(0.79 0.14 172);
+  --primary-glow: oklch(0.91 0.16 158);
+  --forest: oklch(0.34 0.06 160);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -40,8 +43,8 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: radial-gradient(circle at top right, rgba(34, 211, 238, 0.06), transparent 40%),
-              radial-gradient(circle at top left, rgba(16, 185, 129, 0.05), transparent 35%),
+  background: radial-gradient(circle at top right, color-mix(in oklab, var(--accent) 10%, transparent), transparent 42%),
+              radial-gradient(circle at top left, color-mix(in oklab, var(--primary-glow) 8%, transparent), transparent 36%),
               var(--bg);
   color: var(--text);
   font-family: var(--sans);
@@ -49,6 +52,46 @@ html, body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+}
+
+@keyframes edgepulse-beat {
+  0%, 100% {
+    transform: scale(1);
+    text-shadow: 0 0 8px color-mix(in oklab, var(--primary-glow) 40%, transparent);
+    filter: brightness(1);
+  }
+  14% {
+    transform: scale(1.09);
+    text-shadow: 0 0 18px color-mix(in oklab, var(--primary-glow) 85%, transparent),
+                 0 0 32px color-mix(in oklab, var(--accent) 55%, transparent);
+    filter: brightness(1.18);
+  }
+  28% {
+    transform: scale(1);
+    text-shadow: 0 0 8px color-mix(in oklab, var(--primary-glow) 40%, transparent);
+    filter: brightness(1);
+  }
+  42% {
+    transform: scale(1.06);
+    text-shadow: 0 0 14px color-mix(in oklab, var(--primary-glow) 70%, transparent);
+    filter: brightness(1.12);
+  }
+  56% {
+    transform: scale(1);
+    text-shadow: 0 0 8px color-mix(in oklab, var(--primary-glow) 35%, transparent);
+    filter: brightness(1);
+  }
+}
+
+.brand-accent.pulse-word {
+  display: inline-block;
+  color: var(--primary-glow);
+  background: linear-gradient(135deg, var(--accent), var(--primary-glow));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  transform-origin: center;
+  animation: edgepulse-beat 2.1s ease-in-out infinite;
 }
 
 .tabular {

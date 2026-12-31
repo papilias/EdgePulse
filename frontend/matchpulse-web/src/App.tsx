@@ -172,7 +172,7 @@ export default function App() {
               style={{ objectFit: "cover", background: "transparent", padding: 0 }}
             />
             <div className="brand-text">
-              <span className="brand-name">Edge<span className="brand-accent">Pulse</span></span>
+              <span className="brand-name">Edge<span className="brand-accent pulse-word">Pulse</span></span>
               <span className="brand-sub">{t(lang, "brandSub")}</span>
             </div>
           </div>
