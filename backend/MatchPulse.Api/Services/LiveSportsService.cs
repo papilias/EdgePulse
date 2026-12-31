@@ -175,12 +175,123 @@ public sealed partial class LiveSportsService(
         // Preload OpenLigaDB Bundesliga once if any German match is present
         JsonDocument? openLigaDoc = null;
         var openLigaTried = false;
+        var espnScheduleFetches = 0;
+        const int maxEspnScheduleFetches = 30;
 
-        async Task<TeamStatsDto> ResolveEspnTeamAsync(string teamName, string leagueSlug, string? logoUrl)
+        async Task SaveTeamCacheAsync(string key, string teamName, TeamStatsDto built)
+        {
+            if (db is null) return;
+            try
+            {
+                var json = JsonSerializer.Serialize(built, TeamJsonOpts);
+                var existing = await db.TeamStatsCache.FirstOrDefaultAsync(x => x.Key == key, ct);
+                if (existing is null)
+                {
+                    db.TeamStatsCache.Add(new TeamStatsCacheEntity
+                    {
+                        Key = key, Sport = "football", TeamName = teamName,
+                        Season = dateStr[..4], PayloadJson = json, UpdatedAt = DateTimeOffset.UtcNow
+                    });
+                }
+                else
+                {
+                    existing.PayloadJson = json;
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+                await db.SaveChangesAsync(ct);
+            }
+            catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Npgsql.NpgsqlException)
+            {
+                LogProviderUnavailable("Neon ESPN TeamStatsCache write", ex.Message);
+            }
+        }
+
+        async Task<TeamStatsDto> ResolveEspnTeamAsync(string? teamId, string teamName, string leagueSlug, string? logoUrl)
         {
             if (cachedByName.TryGetValue(teamName, out var cached))
                 return cached with { LogoUrl = logoUrl };
 
+            // 1. Free unlimited ESPN Soccer team schedule (cached permanently in Neon team_stats_cache)
+            if (!string.IsNullOrWhiteSpace(teamId) && espnScheduleFetches < maxEspnScheduleFetches)
+            {
+                espnScheduleFetches++;
+                using var schDoc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/{Uri.EscapeDataString(teamId)}/schedule", null, ct);
+                if (schDoc is not null && schDoc.RootElement.TryGetProperty("events", out var schEvents) && schEvents.ValueKind == JsonValueKind.Array)
+                {
+                    var finished = new List<(string Date, string Opp, bool IsHome, int Gf, int Ga)>();
+                    foreach (var se in schEvents.EnumerateArray())
+                    {
+                        if (!se.TryGetProperty("competitions", out var scs) || scs.GetArrayLength() == 0) continue;
+                        var sc = scs[0];
+                        var state = sc.TryGetProperty("status", out var stObj) && stObj.TryGetProperty("type", out var tpObj) && tpObj.TryGetProperty("state", out var steObj) ? steObj.GetString() : null;
+                        if (!string.Equals(state, "post", StringComparison.OrdinalIgnoreCase)) continue;
+                        var rawD = se.TryGetProperty("date", out var dObj) ? dObj.GetString() : null;
+                        var athensD = FormatAthensDate(rawD);
+                        if (string.IsNullOrEmpty(athensD) || string.Compare(athensD, dateStr, StringComparison.Ordinal) >= 0) continue;
+                        if (!sc.TryGetProperty("competitors", out var compsArr) || compsArr.GetArrayLength() < 2) continue;
+
+                        JsonElement? myEl = null, oppEl = null;
+                        foreach (var ce in compsArr.EnumerateArray())
+                        {
+                            var cid = ce.TryGetProperty("team", out var tObj) && tObj.TryGetProperty("id", out var idObj) ? idObj.GetString() : null;
+                            if (string.Equals(cid, teamId, StringComparison.Ordinal)) myEl = ce;
+                            else oppEl = ce;
+                        }
+                        if (myEl is null || oppEl is null) continue;
+                        var isHome = myEl.Value.TryGetProperty("homeAway", out var haObj) && string.Equals(haObj.GetString(), "home", StringComparison.OrdinalIgnoreCase);
+                        var oppName = oppEl.Value.TryGetProperty("team", out var otObj) && otObj.TryGetProperty("displayName", out var onObj) ? onObj.GetString() ?? "Opponent" : "Opponent";
+
+                        static int? ReadScore(JsonElement compEl)
+                        {
+                            if (!compEl.TryGetProperty("score", out var sObj)) return null;
+                            if (sObj.ValueKind == JsonValueKind.Number) return sObj.GetInt32();
+                            if (sObj.ValueKind == JsonValueKind.String && int.TryParse(sObj.GetString(), out var si)) return si;
+                            if (sObj.ValueKind == JsonValueKind.Object && sObj.TryGetProperty("value", out var vObj) && vObj.ValueKind == JsonValueKind.Number) return (int)Math.Round(vObj.GetDouble());
+                            return null;
+                        }
+
+                        var gf = ReadScore(myEl.Value);
+                        var ga = ReadScore(oppEl.Value);
+                        if (gf is null || ga is null) continue;
+                        finished.Add((athensD, oppName, isHome, gf.Value, ga.Value));
+                    }
+
+                    var last5Games = finished.OrderByDescending(x => x.Date, StringComparer.Ordinal).Take(5).ToList();
+                    if (last5Games.Count > 0)
+                    {
+                        var last5 = new List<RecentGameDto>();
+                        var form = new List<string>();
+                        int gfSum = 0, gaSum = 0, pts = 0, o25 = 0, btts = 0, cs = 0;
+                        foreach (var g in last5Games)
+                        {
+                            var res = g.Gf > g.Ga ? "W" : g.Gf == g.Ga ? "D" : "L";
+                            form.Add(res);
+                            pts += res == "W" ? 3 : res == "D" ? 1 : 0;
+                            gfSum += g.Gf; gaSum += g.Ga;
+                            if (g.Gf + g.Ga >= 3) o25++;
+                            if (g.Gf > 0 && g.Ga > 0) btts++;
+                            if (g.Ga == 0) cs++;
+                            last5.Add(new RecentGameDto(g.Date, g.Opp, g.IsHome ? "H" : "A", g.Gf, g.Ga, $"{g.Gf}-{g.Ga}", res));
+                        }
+                        var cnt = Math.Max(1, last5.Count);
+                        var ppg = Math.Round((double)pts / cnt, 2);
+                        var gfAvg = Math.Round((double)gfSum / cnt, 2);
+                        var gaAvg = Math.Round((double)gaSum / cnt, 2);
+                        var built = new TeamStatsDto(
+                            Name: teamName, ShortName: DataCatalog.Abbr(teamName), Color: DataCatalog.GetColor(teamName),
+                            Strength: Math.Clamp((int)Math.Round(66 + (ppg / 3.0) * 20 + (gfAvg - gaAvg) * 3.5), 55, 95),
+                            Form: form, PointsPerGame: ppg, GoalsForAvg: gfAvg, GoalsAgainstAvg: gaAvg, XgForAvg: gfAvg, XgAgainstAvg: gaAvg,
+                            Over25Pct: (int)Math.Round((double)o25 / cnt * 100), BttsPct: (int)Math.Round((double)btts / cnt * 100), CleanSheetPct: (int)Math.Round((double)cs / cnt * 100),
+                            Last5: last5, LogoUrl: logoUrl
+                        );
+                        cachedByName[teamName] = built;
+                        await SaveTeamCacheAsync($"espn-fb-team-{teamId}", teamName, built);
+                        return built;
+                    }
+                }
+            }
+
+            // 2. Fallback: OpenLigaDB Bundesliga
             var isBl = leagueSlug.Contains("GERMAN-BUNDESLIGA", StringComparison.OrdinalIgnoreCase)
                 || leagueSlug.Contains("ger.1", StringComparison.OrdinalIgnoreCase)
                 || teamName.Contains("Bayern", StringComparison.OrdinalIgnoreCase)
@@ -257,6 +368,7 @@ public sealed partial class LiveSportsService(
                             Last5: last5, LogoUrl: logoUrl
                         );
                         cachedByName[teamName] = built;
+                        await SaveTeamCacheAsync($"ol-fb-{teamName.ToLowerInvariant().Replace(' ', '-')}", teamName, built);
                         return built;
                     }
                 }
@@ -327,9 +439,11 @@ public sealed partial class LiveSportsService(
 
             var hLogo = homeEl.TryGetProperty("team", out var htL) && htL.TryGetProperty("logo", out var hl) ? hl.GetString() : null;
             var aLogo = awayEl.TryGetProperty("team", out var atL) && atL.TryGetProperty("logo", out var al) ? al.GetString() : null;
+            var hTeamId = homeEl.TryGetProperty("team", out var htId) && htId.TryGetProperty("id", out var htidEl) ? htidEl.GetString() : null;
+            var aTeamId = awayEl.TryGetProperty("team", out var atId) && atId.TryGetProperty("id", out var atidEl) ? atidEl.GetString() : null;
 
-            var homeTeam = await ResolveEspnTeamAsync(homeName, slug, hLogo);
-            var awayTeam = await ResolveEspnTeamAsync(awayName, slug, aLogo);
+            var homeTeam = await ResolveEspnTeamAsync(hTeamId, homeName, slug, hLogo);
+            var awayTeam = await ResolveEspnTeamAsync(aTeamId, awayName, slug, aLogo);
             var hasRealLast5 = (homeTeam.Last5?.Count ?? 0) > 0 || (awayTeam.Last5?.Count ?? 0) > 0;
 
             list.Add(new MatchDto(
