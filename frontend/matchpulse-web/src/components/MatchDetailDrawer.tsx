@@ -369,10 +369,11 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                     const leg1 = pred.homeProb >= 0.50 ? { label: `1 (${m.home.shortName})`, p: pred.homeProb }
                       : pred.awayProb >= 0.50 ? { label: `2 (${m.away.shortName})`, p: pred.awayProb }
                       : { label: "1X", p: pred.homeProb + pred.drawProb };
+                    const refReal = !m.referee.isEstimated && !m.referee.statsEstimated;
                     const leg2 = pred.over15 >= 0.70 ? { label: "Over 1.5", p: pred.over15 }
                       : pred.bttsYes >= 0.56 ? { label: "GG", p: pred.bttsYes }
-                      : pred.over45CardsProb >= 0.56 ? { label: lang === "el" ? "Over 4.5 Κάρτες" : "Over 4.5 Cards", p: pred.over45CardsProb }
-                      : { label: lang === "el" ? "Over 8.5 Κόρνερ" : "Over 8.5 Corners", p: pred.over95CornersProb };
+                      : (refReal && pred.over45CardsProb >= 0.56) ? { label: lang === "el" ? "Over 4.5 Κάρτες" : "Over 4.5 Cards", p: pred.over45CardsProb }
+                      : { label: lang === "el" ? "Over 9.5 Κόρνερ" : "Over 9.5 Corners", p: pred.over95CornersProb };
                     comboLabel = `${leg1.label} & ${leg2.label}`;
                     comboProb = Math.min(0.85, leg1.p * leg2.p * 1.06);
                   } else {

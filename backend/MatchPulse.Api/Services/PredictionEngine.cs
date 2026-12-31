@@ -51,13 +51,19 @@ public sealed class PredictionEngine
         var baseHomeXg = Clamp(1.42 + strDiff * 0.55, 0.55, 3.1);
         var baseAwayXg = Clamp(1.18 - strDiff * 0.45, 0.45, 2.7);
 
-        var rawHomeXg = (h.XgForAvg * 0.58 + h.GoalsForAvg * 0.42) * 0.55 + (a.XgAgainstAvg * 0.58 + a.GoalsAgainstAvg * 0.42) * 0.45;
-        var rawAwayXg = (a.XgForAvg * 0.58 + a.GoalsForAvg * 0.42) * 0.55 + (h.XgAgainstAvg * 0.58 + h.GoalsAgainstAvg * 0.42) * 0.45;
+        var refIsReal = !r.IsEstimated && !r.StatsEstimated;
+        var hXgFor = h.XgForAvg > 0 ? h.XgForAvg : h.GoalsForAvg;
+        var aXgFor = a.XgForAvg > 0 ? a.XgForAvg : a.GoalsForAvg;
+        var hXgAg = h.XgAgainstAvg > 0 ? h.XgAgainstAvg : h.GoalsAgainstAvg;
+        var aXgAg = a.XgAgainstAvg > 0 ? a.XgAgainstAvg : a.GoalsAgainstAvg;
+
+        var rawHomeXg = (hXgFor * 0.58 + h.GoalsForAvg * 0.42) * 0.55 + (aXgAg * 0.58 + a.GoalsAgainstAvg * 0.42) * 0.45;
+        var rawAwayXg = (aXgFor * 0.58 + a.GoalsForAvg * 0.42) * 0.55 + (hXgAg * 0.58 + h.GoalsAgainstAvg * 0.42) * 0.45;
 
         var lamH = (baseHomeXg * (1 - formW) + rawHomeXg * formW) * homeMult;
         var lamA = (baseAwayXg * (1 - formW) + rawAwayXg * formW) * Clamp(2 - homeMult + 0.02, 0.78, 1.02);
 
-        var penDelta = Math.Max(0, (r.PenaltiesPerGame - 0.28) * 0.42) * refW;
+        var penDelta = refIsReal ? Math.Max(0, (r.PenaltiesPerGame - 0.28) * 0.42) * refW : 0;
         lamH = Clamp(lamH + penDelta * 0.55, 0.35, 3.8);
         lamA = Clamp(lamA + penDelta * 0.45, 0.25, 3.4);
 
@@ -102,18 +108,32 @@ public sealed class PredictionEngine
 
         var topScores = scores.OrderByDescending(s => s.P).Take(5).ToList();
 
-        var refCardFactor = 1 + ((r.YellowPerGame - r.LeagueAvgYellow) / Math.Max(2.5, r.LeagueAvgYellow)) * 0.65 * refW;
-        var expYellows = R1(Clamp((h.YellowAvg + a.YellowAvg) * 0.45 * refCardFactor + r.YellowPerGame * 0.55, 1.8, 8.8));
+        var hasRealCorners = h.CornersForAvg > 0 && a.CornersForAvg > 0;
+        var hasRealYellows = h.YellowAvg > 0 && a.YellowAvg > 0;
+
+        var hYellow = h.YellowAvg > 0 ? h.YellowAvg : r.LeagueAvgYellow / 2.0;
+        var aYellow = a.YellowAvg > 0 ? a.YellowAvg : r.LeagueAvgYellow / 2.0;
+        var hFouls = h.FoulsAvg > 0 ? h.FoulsAvg : Math.Max(11.0, r.FoulsPerGame / 2.0);
+        var aFouls = a.FoulsAvg > 0 ? a.FoulsAvg : Math.Max(11.0, r.FoulsPerGame / 2.0);
+        var hCorners = h.CornersForAvg > 0 ? h.CornersForAvg : 4.9;
+        var aCorners = a.CornersForAvg > 0 ? a.CornersForAvg : 4.6;
+        var hRed = h.RedAvg > 0 ? h.RedAvg : 0.08;
+        var aRed = a.RedAvg > 0 ? a.RedAvg : 0.08;
+
+        var refCardFactor = refIsReal
+            ? 1 + ((r.YellowPerGame - r.LeagueAvgYellow) / Math.Max(2.5, r.LeagueAvgYellow)) * 0.65 * refW
+            : 1.0;
+        var expYellows = R1(Clamp((hYellow + aYellow) * 0.45 * refCardFactor + r.YellowPerGame * 0.55, 2.5, 8.8));
         double pUnder5Cards = 0;
         for (var k = 0; k <= 4; k++) pUnder5Cards += Poisson(k, expYellows);
         var over45CardsProb = Clamp(1 - pUnder5Cards, 0.08, 0.94);
 
-        var expFouls = R1(Clamp((h.FoulsAvg + a.FoulsAvg) * 0.45 + r.FoulsPerGame * 0.55, 16, 35));
+        var expFouls = R1(Clamp((hFouls + aFouls) * 0.45 + r.FoulsPerGame * 0.55, 18, 35));
         double pUnder24Fouls = 0;
         for (var k = 0; k <= 23; k++) pUnder24Fouls += Poisson(k, expFouls);
         var over235FoulsProb = Clamp(1 - pUnder24Fouls, 0.12, 0.90);
 
-        var expCorners = R1(Clamp((h.CornersForAvg + a.CornersForAvg) * 0.92, 6.5, 11.8));
+        var expCorners = R1(Clamp((hCorners + aCorners) * 0.92, 6.5, 11.8));
         double pUnder10Corners = 0;
         for (var k = 0; k <= 9; k++) pUnder10Corners += Poisson(k, expCorners);
         var over95CornersProb = Clamp(1 - pUnder10Corners, 0.1, 0.85);
@@ -121,8 +141,8 @@ public sealed class PredictionEngine
         for (var k = 0; k <= 8; k++) pUnder9Corners += Poisson(k, expCorners);
         var over85CornersProb = Clamp(1 - pUnder9Corners, 0.15, 0.86);
 
-        var penProb = R1(Clamp(r.PenaltiesPerGame * 100 * (0.75 + 0.25 * refW), 8, 58));
-        var redProb = Clamp((r.RedPerGame + h.RedAvg + a.RedAvg) * 0.55 * refW, 0.08, 0.48);
+        var penProb = R1(Clamp(r.PenaltiesPerGame * 100 * (refIsReal ? 0.75 + 0.25 * refW : 1.0), 8, 58));
+        var redProb = Clamp((r.RedPerGame + hRed + aRed) * 0.55 * (refIsReal ? refW : 1.0), 0.08, 0.48);
 
         var expDiff = lamH - lamA;
         var ahLine = expDiff >= 0.9 ? $"{h.ShortName} -1.5"
@@ -137,23 +157,23 @@ public sealed class PredictionEngine
             new("winner", $"2 ({a.Name})", $"2 • {a.ShortName}", pAway, pAway, isEl ? $"Ισχυρό εκτός xG ({R2(lamA)} vs {R2(lamH)})" : $"Strong away xG ({R2(lamA)} vs {R2(lamH)})"),
             new("winner", isEl ? "1X (Διπλή Ευκαιρία)" : "1X (Double Chance)", "1X", pHome + pDraw, pHome + pDraw - 0.30, isEl ? "Χαμηλό ρίσκο βάσει φόρμας γηπεδούχου" : "Low risk based on home form"),
             new("winner", isEl ? "X2 (Διπλή Ευκαιρία)" : "X2 (Double Chance)", "X2", pAway + pDraw, pAway + pDraw - 0.30, isEl ? "Χαμηλό ρίσκο βάσει φόρμας φιλοξενούμενου" : "Low risk based on away form"),
-            new("totals", "Over 1.5 Goals", "Over 1.5", pO15, pO15 - 0.14, isEl ? $"Υψηλή συχνότητα ≥2 γκολ (xG {R2(lamH + lamA)})" : $"High ≥2 goal frequency (xG {R2(lamH + lamA)})"),
+            new("totals", "Over 1.5 Goals", "Over 1.5", pO15, pO15 - 0.18, isEl ? $"Υψηλή συχνότητα ≥2 γκολ (xG {R2(lamH + lamA)})" : $"High ≥2 goal frequency (xG {R2(lamH + lamA)})"),
             new("totals", "Over 2.5 Goals", "Over 2.5", pO25, pO25, isEl ? $"Συνολικό xG {R2(lamH + lamA)}" : $"Combined xG {R2(lamH + lamA)}"),
             new("totals", "Under 2.5 Goals", "Under 2.5", 1 - pO25, 1 - pO25, isEl ? $"Σφιχτές άμυνες (xG {R2(lamH + lamA)})" : $"Tight defenses (xG {R2(lamH + lamA)})"),
             new("btts", isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", "GG", pBtts, pBtts, isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede"),
-            new("corners", "Over 8.5 Corners", "O 8.5 Κόρνερ", over85CornersProb, over85CornersProb - 0.18, isEl ? $"Εκτιμώμενα κόρνερ: {expCorners}" : $"Expected corners: {expCorners}"),
-            new("cards", "Over 4.5 Cards", "O 4.5 Κάρτες", over45CardsProb, over45CardsProb + (r.YellowPerGame >= 5.2 ? 0.04 : -0.06), isEl ? $"Μ.Ο. καρτών: {expYellows} YC/ματς" : $"Expected cards: {expYellows} YC/game"),
-            new("cards", "Over 23.5 Fouls", "O 23.5 Φάουλ", over235FoulsProb, over235FoulsProb - 0.18, isEl ? $"Εκτιμώμενα φάουλ: {expFouls}" : $"Expected fouls: {expFouls}"),
+            new("corners", "Over 8.5 Corners", "O 8.5 Κόρνερ", over85CornersProb, over85CornersProb - (hasRealCorners ? 0.18 : 0.26), isEl ? $"Εκτιμώμενα κόρνερ: {expCorners}" : $"Expected corners: {expCorners}"),
+            new("cards", "Over 4.5 Cards", "O 4.5 Κάρτες", over45CardsProb, over45CardsProb + (refIsReal && r.YellowPerGame >= 5.2 ? 0.04 : (refIsReal || hasRealYellows ? -0.06 : -0.16)), isEl ? $"Μ.Ο. καρτών: {expYellows} YC/ματς" : $"Expected cards: {expYellows} YC/game"),
+            new("cards", "Over 23.5 Fouls", "O 23.5 Φάουλ", over235FoulsProb, over235FoulsProb - (refIsReal ? 0.18 : 0.24), isEl ? $"Εκτιμώμενα φάουλ: {expFouls}" : $"Expected fouls: {expFouls}"),
             new("handicap", ahLine, ahLine, Clamp(Math.Max(pHome, pAway) - (ahLine.Contains("-1.5", StringComparison.Ordinal) ? 0.18 : 0.02), 0.3, 0.85), Clamp(Math.Max(pHome, pAway) - 0.1, 0.25, 0.8), isEl ? $"Διαφορά xG {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}" : $"xG margin {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}")
         };
 
-        if (penProb >= 35)
-            candidates.Add(new("cards", isEl ? "Καταλογισμός Πέναλτι (Ναι)" : "Penalty Awarded (Yes)", "Πέναλτι", penProb / 100.0, penProb / 100.0, isEl ? $"Υψηλό ποσοστό πέναλτι: {penProb}%" : $"High penalty rate: {penProb}%"));
-        if (redProb >= 0.25)
-            candidates.Add(new("cards", isEl ? "Κόκκινη Κάρτα (Ναι)" : "Red Card (Yes)", "Κόκκινη", redProb, redProb, isEl ? $"Υψηλή πιθανότητα αποβολής: {Math.Round(redProb * 100)}%" : $"Elevated red card risk: {Math.Round(redProb * 100)}%"));
+        if (refIsReal && penProb >= 35)
+            candidates.Add(new("cards", isEl ? "Καταλογισμός Πέναλτι (Ναι)" : "Penalty Awarded (Yes)", "Πέναλτι", penProb / 100.0, penProb / 100.0 - 0.08, isEl ? $"Υψηλό ποσοστό πέναλτι: {penProb}%" : $"High penalty rate: {penProb}%"));
+        if (refIsReal && redProb >= 0.25)
+            candidates.Add(new("cards", isEl ? "Κόκκινη Κάρτα (Ναι)" : "Red Card (Yes)", "Κόκκινη", redProb, redProb - 0.10, isEl ? $"Υψηλή πιθανότητα αποβολής: {Math.Round(redProb * 100)}%" : $"Elevated red card risk: {Math.Round(redProb * 100)}%"));
 
         var best = candidates.OrderByDescending(c => c.Score).First();
-        var refAlert = r.YellowPerGame >= 5.4 ? "cards" : r.PenaltiesPerGame >= 0.40 ? "pen" : null;
+        var refAlert = refIsReal ? (r.YellowPerGame >= 5.4 ? "cards" : r.PenaltiesPerGame >= 0.40 ? "pen" : null) : null;
 
         return new PredictionDto(
             Sport: "football",
@@ -193,7 +213,8 @@ public sealed class PredictionEngine
         if (h.IsB2B) projHome -= isNba ? 2.1 : 1.5;
         if (a.IsB2B) projAway -= isNba ? 2.1 : 1.5;
 
-        var refDelta = r.TotalPointsImpact * refW;
+        var refIsReal = !r.IsEstimated && !r.StatsEstimated;
+        var refDelta = refIsReal ? r.TotalPointsImpact * refW : 0;
         projHome += refDelta * 0.52;
         projAway += refDelta * 0.48;
 
@@ -216,14 +237,14 @@ public sealed class PredictionEngine
         {
             new("winner", $"ML {h.Name}", $"ML {h.ShortName}", pHome, pHome, isEl ? $"Προβάδισμα {(margin >= 0 ? "+" : "")}{R1(margin)} pts" : $"Edge {(margin >= 0 ? "+" : "")}{R1(margin)} pts"),
             new("winner", $"ML {a.Name}", $"ML {a.ShortName}", pAway, pAway, isEl ? $"Εκτός efficiency edge ({R1(-margin)} pts)" : $"Road efficiency edge ({R1(-margin)} pts)"),
-            new("totals", $"Over {marketLine} pts", $"O {marketLine}", pOver, pOver + (refDelta >= 2.2 ? 0.07 : 0), isEl ? $"Ref {r.Name}: {(refDelta >= 0 ? "+" : "")}{R1(refDelta)} pts" : $"Ref {r.Name}: {(refDelta >= 0 ? "+" : "")}{R1(refDelta)} pts"),
+            new("totals", $"Over {marketLine} pts", $"O {marketLine}", pOver, pOver + (refDelta >= 2.2 ? 0.07 : 0), refIsReal ? $"Ref {r.Name}: {(refDelta >= 0 ? "+" : "")}{R1(refDelta)} pts" : (isEl ? $"Μ.Ο. προβολή: {R1(total)} pts" : $"Projected total: {R1(total)} pts")),
             new("totals", $"Under {marketLine} pts", $"U {marketLine}", 1 - pOver, 1 - pOver + (refDelta <= -1.8 ? 0.06 : 0), isEl ? $"Χαμηλός ρυθμός ({R1(total)} proj)" : $"Slower pace ({R1(total)} proj)"),
             new("handicap", spreadLine, spreadLine, 0.56, 0.50, isEl ? $"Εκτιμώμενη διαφορά {R1(Math.Abs(margin))} pts" : $"Projected margin {R1(Math.Abs(margin))} pts"),
-            new("cards", $"Over {foulsLine} Fouls", $"O {foulsLine} Φάουλ", pOverFouls, pOverFouls, isEl ? $"Μ.Ο. crew: {r.FoulsPerGame} φάουλ" : $"Crew avg: {r.FoulsPerGame} fouls")
+            new("cards", $"Over {foulsLine} Fouls", $"O {foulsLine} Φάουλ", pOverFouls, pOverFouls - (refIsReal ? 0.10 : 0.20), refIsReal ? (isEl ? $"Μ.Ο. crew: {r.FoulsPerGame} φάουλ" : $"Crew avg: {r.FoulsPerGame} fouls") : (isEl ? $"Μ.Ο. λίγκας: {r.LeagueAvgFouls} φάουλ" : $"League avg: {r.LeagueAvgFouls} fouls"))
         };
 
         var best = candidates.OrderByDescending(c => c.Score).First();
-        var refAlert = r.TotalPointsImpact >= 2.8 ? "totals" : r.FoulsPerGame >= r.LeagueAvgFouls + 2.8 ? "fouls" : null;
+        var refAlert = refIsReal ? (r.TotalPointsImpact >= 2.8 ? "totals" : r.FoulsPerGame >= r.LeagueAvgFouls + 2.8 ? "fouls" : null) : null;
 
         return new PredictionDto(
             Sport: m.Sport,

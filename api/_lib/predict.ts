@@ -37,12 +37,17 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
   const strDiff = (h.strength - a.strength) / 22;
   const baseHomeXg = clamp(1.42 + strDiff * 0.55, 0.55, 3.1);
   const baseAwayXg = clamp(1.18 - strDiff * 0.45, 0.45, 2.7);
-  const rawHomeXg = (h.xgForAvg * 0.58 + h.goalsForAvg * 0.42) * 0.55 + (a.xgAgainstAvg * 0.58 + a.goalsAgainstAvg * 0.42) * 0.45;
-  const rawAwayXg = (a.xgForAvg * 0.58 + a.goalsForAvg * 0.42) * 0.55 + (h.xgAgainstAvg * 0.58 + h.goalsAgainstAvg * 0.42) * 0.45;
+  const refIsReal = !r.isEstimated && !r.statsEstimated;
+  const hXgFor = h.xgForAvg > 0 ? h.xgForAvg : h.goalsForAvg;
+  const aXgFor = a.xgForAvg > 0 ? a.xgForAvg : a.goalsForAvg;
+  const hXgAg = h.xgAgainstAvg > 0 ? h.xgAgainstAvg : h.goalsAgainstAvg;
+  const aXgAg = a.xgAgainstAvg > 0 ? a.xgAgainstAvg : a.goalsAgainstAvg;
+  const rawHomeXg = (hXgFor * 0.58 + h.goalsForAvg * 0.42) * 0.55 + (aXgAg * 0.58 + a.goalsAgainstAvg * 0.42) * 0.45;
+  const rawAwayXg = (aXgFor * 0.58 + a.goalsForAvg * 0.42) * 0.55 + (hXgAg * 0.58 + h.goalsAgainstAvg * 0.42) * 0.45;
 
   let lamH = (baseHomeXg * (1 - formW) + rawHomeXg * formW) * homeMult;
   let lamA = (baseAwayXg * (1 - formW) + rawAwayXg * formW) * clamp(2 - homeMult + 0.02, 0.78, 1.02);
-  const penDelta = Math.max(0, (r.penaltiesPerGame - 0.28) * 0.42) * refW;
+  const penDelta = refIsReal ? Math.max(0, (r.penaltiesPerGame - 0.28) * 0.42) * refW : 0;
   lamH = clamp(lamH + penDelta * 0.55, 0.35, 3.8);
   lamA = clamp(lamA + penDelta * 0.45, 0.25, 3.4);
 
@@ -81,25 +86,36 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
   }
 
   const topScores = scores.sort((x, y) => y.p - x.p).slice(0, 5);
-  const refCardFactor = 1 + ((r.yellowPerGame - r.leagueAvgYellow) / Math.max(2.5, r.leagueAvgYellow)) * 0.65 * refW;
-  const expYellows = r1(clamp((h.yellowAvg + a.yellowAvg) * 0.45 * refCardFactor + r.yellowPerGame * 0.55, 1.8, 8.8));
+  const hasRealCorners = h.cornersForAvg > 0 && a.cornersForAvg > 0;
+  const hasRealYellows = h.yellowAvg > 0 && a.yellowAvg > 0;
+  const hYellow = h.yellowAvg > 0 ? h.yellowAvg : r.leagueAvgYellow / 2;
+  const aYellow = a.yellowAvg > 0 ? a.yellowAvg : r.leagueAvgYellow / 2;
+  const hFouls = h.foulsAvg > 0 ? h.foulsAvg : Math.max(11, r.foulsPerGame / 2);
+  const aFouls = a.foulsAvg > 0 ? a.foulsAvg : Math.max(11, r.foulsPerGame / 2);
+  const hCorners = h.cornersForAvg > 0 ? h.cornersForAvg : 4.9;
+  const aCorners = a.cornersForAvg > 0 ? a.cornersForAvg : 4.6;
+  const hRed = h.redAvg > 0 ? h.redAvg : 0.08;
+  const aRed = a.redAvg > 0 ? a.redAvg : 0.08;
+
+  const refCardFactor = refIsReal ? 1 + ((r.yellowPerGame - r.leagueAvgYellow) / Math.max(2.5, r.leagueAvgYellow)) * 0.65 * refW : 1;
+  const expYellows = r1(clamp((hYellow + aYellow) * 0.45 * refCardFactor + r.yellowPerGame * 0.55, 2.5, 8.8));
   let pUnder5 = 0;
   for (let k = 0; k <= 4; k++) pUnder5 += poisson(k, expYellows);
   const over45CardsProb = clamp(1 - pUnder5, 0.08, 0.94);
 
-  const expFouls = r1(clamp((h.foulsAvg + a.foulsAvg) * 0.45 + r.foulsPerGame * 0.55, 16, 35));
+  const expFouls = r1(clamp((hFouls + aFouls) * 0.45 + r.foulsPerGame * 0.55, 18, 35));
   let pUnder24 = 0;
   for (let k = 0; k <= 23; k++) pUnder24 += poisson(k, expFouls);
   const over235FoulsProb = clamp(1 - pUnder24, 0.12, 0.9);
-  const expCorners = r1(clamp((h.cornersForAvg + a.cornersForAvg) * 0.92, 6.5, 11.8));
+  const expCorners = r1(clamp((hCorners + aCorners) * 0.92, 6.5, 11.8));
   let pUnder10 = 0;
   for (let k = 0; k <= 9; k++) pUnder10 += poisson(k, expCorners);
   const over95CornersProb = clamp(1 - pUnder10, 0.1, 0.85);
   let pUnder9 = 0;
   for (let k = 0; k <= 8; k++) pUnder9 += poisson(k, expCorners);
   const over85CornersProb = clamp(1 - pUnder9, 0.15, 0.86);
-  const penProb = r1(clamp(r.penaltiesPerGame * 100 * (0.75 + 0.25 * refW), 8, 58));
-  const redProb = clamp((r.redPerGame + h.redAvg + a.redAvg) * 0.55 * refW, 0.08, 0.48);
+  const penProb = r1(clamp(r.penaltiesPerGame * 100 * (refIsReal ? 0.75 + 0.25 * refW : 1), 8, 58));
+  const redProb = clamp((r.redPerGame + hRed + aRed) * 0.55 * (refIsReal ? refW : 1), 0.08, 0.48);
 
   const expDiff = lamH - lamA;
   const ahLine = expDiff >= 0.9 ? `${h.shortName} -1.5`
@@ -113,20 +129,20 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
     { category: "winner", label: `2 (${a.name})`, shortLabel: `2 • ${a.shortName}`, prob: pAway, score: pAway, reason: isEl ? `Ισχυρό εκτός xG (${r2(lamA)} vs ${r2(lamH)})` : `Strong away xG (${r2(lamA)} vs ${r2(lamH)})` },
     { category: "winner", label: isEl ? "1X (Διπλή Ευκαιρία)" : "1X (Double Chance)", shortLabel: "1X", prob: pHome + pDraw, score: pHome + pDraw - 0.3, reason: isEl ? "Χαμηλό ρίσκο βάσει φόρμας γηπεδούχου" : "Low risk based on home form" },
     { category: "winner", label: isEl ? "X2 (Διπλή Ευκαιρία)" : "X2 (Double Chance)", shortLabel: "X2", prob: pAway + pDraw, score: pAway + pDraw - 0.3, reason: isEl ? "Χαμηλό ρίσκο βάσει φόρμας φιλοξενούμενου" : "Low risk based on away form" },
-    { category: "totals", label: "Over 1.5 Goals", shortLabel: "Over 1.5", prob: pO15, score: pO15 - 0.14, reason: isEl ? `Υψηλή συχνότητα ≥2 γκολ (xG ${r2(lamH + lamA)})` : `High ≥2 goal frequency (xG ${r2(lamH + lamA)})` },
+    { category: "totals", label: "Over 1.5 Goals", shortLabel: "Over 1.5", prob: pO15, score: pO15 - 0.18, reason: isEl ? `Υψηλή συχνότητα ≥2 γκολ (xG ${r2(lamH + lamA)})` : `High ≥2 goal frequency (xG ${r2(lamH + lamA)})` },
     { category: "totals", label: "Over 2.5 Goals", shortLabel: "Over 2.5", prob: pO25, score: pO25, reason: isEl ? `Συνολικό xG ${r2(lamH + lamA)}` : `Combined xG ${r2(lamH + lamA)}` },
     { category: "totals", label: "Under 2.5 Goals", shortLabel: "Under 2.5", prob: 1 - pO25, score: 1 - pO25, reason: isEl ? `Σφιχτές άμυνες (xG ${r2(lamH + lamA)})` : `Tight defenses (xG ${r2(lamH + lamA)})` },
     { category: "btts", label: isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", shortLabel: "GG", prob: pBtts, score: pBtts, reason: isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede" },
-    { category: "corners", label: "Over 8.5 Corners", shortLabel: "O 8.5 Κόρνερ", prob: over85CornersProb, score: over85CornersProb - 0.18, reason: isEl ? `Εκτιμώμενα κόρνερ: ${expCorners}` : `Expected corners: ${expCorners}` },
-    { category: "cards", label: "Over 4.5 Cards", shortLabel: "O 4.5 Κάρτες", prob: over45CardsProb, score: over45CardsProb + (r.yellowPerGame >= 5.2 ? 0.04 : -0.06), reason: isEl ? `Μ.Ο. καρτών: ${expYellows} YC/ματς` : `Expected cards: ${expYellows} YC/game` },
-    { category: "cards", label: "Over 23.5 Fouls", shortLabel: "O 23.5 Φάουλ", prob: over235FoulsProb, score: over235FoulsProb - 0.18, reason: isEl ? `Εκτιμώμενα φάουλ: ${expFouls}` : `Expected fouls: ${expFouls}` },
+    { category: "corners", label: "Over 8.5 Corners", shortLabel: "O 8.5 Κόρνερ", prob: over85CornersProb, score: over85CornersProb - (hasRealCorners ? 0.18 : 0.26), reason: isEl ? `Εκτιμώμενα κόρνερ: ${expCorners}` : `Expected corners: ${expCorners}` },
+    { category: "cards", label: "Over 4.5 Cards", shortLabel: "O 4.5 Κάρτες", prob: over45CardsProb, score: over45CardsProb + (refIsReal && r.yellowPerGame >= 5.2 ? 0.04 : (refIsReal || hasRealYellows ? -0.06 : -0.16)), reason: isEl ? `Μ.Ο. καρτών: ${expYellows} YC/ματς` : `Expected cards: ${expYellows} YC/game` },
+    { category: "cards", label: "Over 23.5 Fouls", shortLabel: "O 23.5 Φάουλ", prob: over235FoulsProb, score: over235FoulsProb - (refIsReal ? 0.18 : 0.24), reason: isEl ? `Εκτιμώμενα φάουλ: ${expFouls}` : `Expected fouls: ${expFouls}` },
     { category: "handicap", label: ahLine, shortLabel: ahLine, prob: clamp(Math.max(pHome, pAway) - (ahLine.includes("-1.5") ? 0.18 : 0.02), 0.3, 0.85), score: clamp(Math.max(pHome, pAway) - 0.1, 0.25, 0.8), reason: isEl ? `Διαφορά xG ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` : `xG margin ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` }
   ];
-  if (penProb >= 35) candidates.push({ category: "cards", label: isEl ? "Καταλογισμός Πέναλτι (Ναι)" : "Penalty Awarded (Yes)", shortLabel: "Πέναλτι", prob: penProb / 100, score: penProb / 100, reason: isEl ? `Υψηλό ποσοστό πέναλτι: ${penProb}%` : `High penalty rate: ${penProb}%` });
-  if (redProb >= 0.25) candidates.push({ category: "cards", label: isEl ? "Κόκκινη Κάρτα (Ναι)" : "Red Card (Yes)", shortLabel: "Κόκκινη", prob: redProb, score: redProb, reason: isEl ? `Υψηλή πιθανότητα αποβολής: ${Math.round(redProb * 100)}%` : `Elevated red card risk: ${Math.round(redProb * 100)}%` });
+  if (refIsReal && penProb >= 35) candidates.push({ category: "cards", label: isEl ? "Καταλογισμός Πέναλτι (Ναι)" : "Penalty Awarded (Yes)", shortLabel: "Πέναλτι", prob: penProb / 100, score: penProb / 100 - 0.08, reason: isEl ? `Υψηλό ποσοστό πέναλτι: ${penProb}%` : `High penalty rate: ${penProb}%` });
+  if (refIsReal && redProb >= 0.25) candidates.push({ category: "cards", label: isEl ? "Κόκκινη Κάρτα (Ναι)" : "Red Card (Yes)", shortLabel: "Κόκκινη", prob: redProb, score: redProb - 0.1, reason: isEl ? `Υψηλή πιθανότητα αποβολής: ${Math.round(redProb * 100)}%` : `Elevated red card risk: ${Math.round(redProb * 100)}%` });
 
   const best = [...candidates].sort((x, y) => y.score - x.score)[0];
-  const refAlert = r.yellowPerGame >= 5.4 ? "cards" : r.penaltiesPerGame >= 0.4 ? "pen" : null;
+  const refAlert = refIsReal ? (r.yellowPerGame >= 5.4 ? "cards" : r.penaltiesPerGame >= 0.4 ? "pen" : null) : null;
 
   return {
     sport: "football",
@@ -157,7 +173,8 @@ function computeBasketball(m: any, formW: number, homeMult: number, refW: number
   if (h.isB2B) projHome -= isNba ? 2.1 : 1.5;
   if (a.isB2B) projAway -= isNba ? 2.1 : 1.5;
 
-  const refDelta = r.totalPointsImpact * refW;
+  const refIsReal = !r.isEstimated && !r.statsEstimated;
+  const refDelta = refIsReal ? r.totalPointsImpact * refW : 0;
   projHome += refDelta * 0.52;
   projAway += refDelta * 0.48;
 
@@ -175,14 +192,14 @@ function computeBasketball(m: any, formW: number, homeMult: number, refW: number
   const candidates = [
     { category: "winner", label: `ML ${h.name}`, shortLabel: `ML ${h.shortName}`, prob: pHome, score: pHome, reason: isEl ? `Προβάδισμα ${margin >= 0 ? "+" : ""}${r1(margin)} pts` : `Edge ${margin >= 0 ? "+" : ""}${r1(margin)} pts` },
     { category: "winner", label: `ML ${a.name}`, shortLabel: `ML ${a.shortName}`, prob: pAway, score: pAway, reason: isEl ? `Εκτός efficiency edge (${r1(-margin)} pts)` : `Road efficiency edge (${r1(-margin)} pts)` },
-    { category: "totals", label: `Over ${marketLine} pts`, shortLabel: `O ${marketLine}`, prob: pOver, score: pOver + (refDelta >= 2.2 ? 0.07 : 0), reason: `Ref ${r.name}: ${refDelta >= 0 ? "+" : ""}${r1(refDelta)} pts` },
+    { category: "totals", label: `Over ${marketLine} pts`, shortLabel: `O ${marketLine}`, prob: pOver, score: pOver + (refDelta >= 2.2 ? 0.07 : 0), reason: refIsReal ? `Ref ${r.name}: ${refDelta >= 0 ? "+" : ""}${r1(refDelta)} pts` : (isEl ? `Μ.Ο. προβολή: ${r1(total)} pts` : `Projected total: ${r1(total)} pts`) },
     { category: "totals", label: `Under ${marketLine} pts`, shortLabel: `U ${marketLine}`, prob: 1 - pOver, score: 1 - pOver + (refDelta <= -1.8 ? 0.06 : 0), reason: isEl ? `Χαμηλός ρυθμός (${r1(total)} proj)` : `Slower pace (${r1(total)} proj)` },
     { category: "handicap", label: spreadLine, shortLabel: spreadLine, prob: 0.56, score: 0.5, reason: isEl ? `Εκτιμώμενη διαφορά ${r1(Math.abs(margin))} pts` : `Projected margin ${r1(Math.abs(margin))} pts` },
-    { category: "cards", label: `Over ${foulsLine} Fouls`, shortLabel: `O ${foulsLine} Φάουλ`, prob: pOverFouls, score: pOverFouls, reason: isEl ? `Μ.Ο. crew: ${r.foulsPerGame} φάουλ` : `Crew avg: ${r.foulsPerGame} fouls` }
+    { category: "cards", label: `Over ${foulsLine} Fouls`, shortLabel: `O ${foulsLine} Φάουλ`, prob: pOverFouls, score: pOverFouls - (refIsReal ? 0.1 : 0.2), reason: refIsReal ? (isEl ? `Μ.Ο. crew: ${r.foulsPerGame} φάουλ` : `Crew avg: ${r.foulsPerGame} fouls`) : (isEl ? `Μ.Ο. λίγκας: ${r.leagueAvgFouls} φάουλ` : `League avg: ${r.leagueAvgFouls} fouls`) }
   ];
 
   const best = [...candidates].sort((x, y) => y.score - x.score)[0];
-  const refAlert = r.totalPointsImpact >= 2.8 ? "totals" : r.foulsPerGame >= r.leagueAvgFouls + 2.8 ? "fouls" : null;
+  const refAlert = refIsReal ? (r.totalPointsImpact >= 2.8 ? "totals" : r.foulsPerGame >= r.leagueAvgFouls + 2.8 ? "fouls" : null) : null;
 
   return {
     sport: m.sport,

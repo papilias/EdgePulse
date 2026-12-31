@@ -118,6 +118,31 @@ public static partial class DataCatalog
     private static double R1(double v) => Math.Round(v, 1);
     private static double R2(double v) => Math.Round(v, 2);
 
+    public static TeamStatsDto BuildNeutralFootballTeam(string name, int strength = 74) =>
+        new(
+            Name: name, ShortName: Abbr(name), Color: GetColor(name), Strength: strength, Form: [],
+            PointsPerGame: 1.35, GoalsForAvg: 1.35, GoalsAgainstAvg: 1.30,
+            XgForAvg: 1.35, XgAgainstAvg: 1.30,
+            Over25Pct: 50, BttsPct: 50, CleanSheetPct: 25,
+            Last5: []
+        );
+
+    public static TeamStatsDto BuildNeutralBasketballTeam(string name, string sport, int strength = 78)
+    {
+        var isNba = sport == "nba";
+        var pace = isNba ? 99.5 : 70.5;
+        const double ortg = 112.0;
+        const double drtg = 112.0;
+        var ppg = R1((ortg / 100.0) * pace);
+        return new TeamStatsDto(
+            Name: name, ShortName: Abbr(name), Color: GetColor(name), Strength: strength, Form: [],
+            FoulsAvg: isNba ? 19.5 : 20.5,
+            Ppg: ppg, OppPpg: ppg, Ortg: ortg, Drtg: drtg, NetRtg: 0, Pace: pace,
+            RestDays: 2, IsB2B: false, OverRatePct: 50,
+            Last5: []
+        );
+    }
+
     public static TeamStatsDto BuildFootballTeam(string name, int strength, IReadOnlyList<string> opps, string dateStr, DeterministicRng rng)
     {
         var last5 = new List<RecentGameDto>(5);
@@ -180,6 +205,26 @@ public static partial class DataCatalog
         List<string>? assistants = null, string? fourth = null, string? varOff = null,
         bool isEstimated = false, bool statsEstimated = false)
     {
+        if (isEstimated || statsEstimated)
+        {
+            return new RefereeDto(
+                Name: name, Country: country, Role: "Main Referee",
+                GamesOfficiated: 0,
+                FoulsPerGame: foulsOverride ?? 23.5,
+                HomeWinPct: 45, Strictness: 50,
+                IsEstimated: isEstimated, StatsEstimated: true, RecentGames: [],
+                Assistants: assistants ?? [],
+                FourthOfficial: fourth,
+                VarOfficial: varOff,
+                YellowPerGame: ycOverride ?? leagueAvgY,
+                RedPerGame: rcOverride ?? 0.18,
+                PenaltiesPerGame: pensOverride ?? 0.26,
+                LeagueAvgYellow: leagueAvgY,
+                DrawPct: 26, AwayWinPct: 29,
+                Over25Pct: 50, BttsPct: 52
+            );
+        }
+
         var yc = ycOverride ?? R2(leagueAvgY * (0.78 + rng.NextDouble() * 0.55));
         var rc = rcOverride ?? R2(0.1 + rng.NextDouble() * 0.28);
         var fouls = foulsOverride ?? R1(20 + yc * 1.9 + rng.NextDouble() * 3.5);
@@ -280,6 +325,23 @@ public static partial class DataCatalog
     {
         var isNba = sport == "nba";
         var avgFouls = isNba ? 39.5 : 41.2;
+        if (isEstimated || statsEstimated)
+        {
+            return new RefereeDto(
+                Name: name, Country: country, Role: "Crew Chief",
+                GamesOfficiated: 0,
+                FoulsPerGame: foulsOverride ?? avgFouls,
+                HomeWinPct: 56, Strictness: 50,
+                IsEstimated: isEstimated, StatsEstimated: true, RecentGames: [],
+                Crew: crew ?? [],
+                FtPerGame: ftsOverride ?? (isNba ? 44.5 : 38.0),
+                TechPerGame: techsOverride ?? 0.6,
+                TotalPointsImpact: deltaOverride ?? 0.0,
+                OverPct: 50,
+                LeagueAvgFouls: avgFouls
+            );
+        }
+
         var fouls = foulsOverride ?? R1(avgFouls + (rng.NextDouble() - 0.45) * 6.5);
         var fts = ftsOverride ?? R1((isNba ? 44.5 : 38.0) + (fouls - 40) * 1.15);
         var techs = techsOverride ?? R2(0.45 + rng.NextDouble() * 0.75);

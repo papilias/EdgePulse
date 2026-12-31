@@ -218,11 +218,11 @@ public sealed partial class LiveSportsService(
                 Date: dateStr, Time: FormatTime(rawDate),
                 Status: status, Minute: status == "live" ? (string.IsNullOrWhiteSpace(stClock) ? "LIVE" : stClock) : null, Score: score,
                 Venue: venueName,
-                Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng) with { LogoUrl = hLogo },
-                Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng) with { LogoUrl = aLogo },
+                Home: DataCatalog.BuildNeutralFootballTeam(homeName) with { LogoUrl = hLogo },
+                Away: DataCatalog.BuildNeutralFootballTeam(awayName) with { LogoUrl = aLogo },
                 Referee: DataCatalog.BuildFootballRef(refName ?? "TBA (Model Ref Estimate)", lMeta.Country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
                 H2h: [],
-                Origin: new OriginDto("LIVE", $"ESPN Soccer API ({lMeta.Slug})", "Modeled Last-5 splits", refName is not null ? "Official name LIVE from ESPN; historical card averages modeled" : "Official TBA — baseline profile")
+                Origin: new OriginDto("LIVE", $"ESPN Soccer API ({lMeta.Slug})", "Pending real Last-5 stats", refName is not null ? "Official name LIVE from ESPN" : "Official TBA")
             ));
         }
 
@@ -404,7 +404,7 @@ public sealed partial class LiveSportsService(
                 string.Equals(x.Away, teamName, StringComparison.OrdinalIgnoreCase)).ToList();
 
             if (teamGames.Count == 0)
-                return DataCatalog.BuildBasketballTeam(teamName, 80, "euroleague", fallbackOpps, dateStr, rng);
+                return DataCatalog.BuildNeutralBasketballTeam(teamName, "euroleague", 80);
 
             int wins = 0;
             double totalPf = 0, totalPa = 0;
@@ -877,7 +877,7 @@ public sealed partial class LiveSportsService(
                 Away: (await ResolveRealFootballTeamAsync(awayId, awayName, opps, rng)) with { LogoUrl = awayLogo },
                 Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.5, dateStr, rng, isEstimated: string.IsNullOrEmpty(refName), statsEstimated: true),
                 H2h: [],
-                Origin: new OriginDto("LIVE", "API-Football v3 (Global)", "Modeled Last-5 splits", !string.IsNullOrEmpty(refName) ? "Referee name LIVE from API-Football" : "Referee TBA")
+                Origin: new OriginDto("LIVE", "API-Football v3 (Global)", "Real Last-5 (Neon cached)", !string.IsNullOrEmpty(refName) ? "Referee name LIVE from API-Football" : "Referee TBA")
             ));
         }
         return list;
@@ -909,11 +909,11 @@ public sealed partial class LiveSportsService(
                 LeagueSlug: "fdorg", Country: country, Flag: DataCatalog.GetFlag(country), Tier: "Div 1",
                 Date: dateStr, Time: FormatTime(m.TryGetProperty("utcDate", out var ud) ? ud.GetString() : null),
                 Status: "upcoming", Minute: null, Score: null, Venue: $"{homeName} Stadium",
-                Home: DataCatalog.BuildFootballTeam(homeName, 76 + rng.NextInt(14), opps, dateStr, rng),
-                Away: DataCatalog.BuildFootballTeam(awayName, 75 + rng.NextInt(14), opps, dateStr, rng),
+                Home: DataCatalog.BuildNeutralFootballTeam(homeName, 76),
+                Away: DataCatalog.BuildNeutralFootballTeam(awayName, 75),
                 Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
                 H2h: [],
-                Origin: new OriginDto("LIVE", "Football-Data.org v4", "Modeled Last-5 splits", refName is not null ? "Referee name LIVE from Football-Data.org" : "Referee TBA")
+                Origin: new OriginDto("LIVE", "Football-Data.org v4", "Pending real Last-5 stats", refName is not null ? "Referee name LIVE from Football-Data.org" : "Referee TBA")
             ));
         }
         return list;
