@@ -63,8 +63,13 @@ public sealed partial class MatchesController(
         if (!DateOnly.TryParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             return BadRequest(new ProblemDetails { Title = "Invalid date" });
 
-        var slate = await aggregator.GetSlateAsync(dateStr, false, true, request.Lang, null, null, null, ct);
+        var slate = await aggregator.GetSlateAsync(dateStr, true, false, request.Lang, null, null, null, ct);
         var item = slate.Items.FirstOrDefault(x => string.Equals(x.Match.Id, matchId, StringComparison.Ordinal));
+        if (item is null)
+        {
+            var demoSlate = await aggregator.GetSlateAsync(dateStr, false, true, request.Lang, null, null, null, ct);
+            item = demoSlate.Items.FirstOrDefault(x => string.Equals(x.Match.Id, matchId, StringComparison.Ordinal));
+        }
         if (item is null)
             return NotFound(new ProblemDetails { Title = "Match not found" });
 
