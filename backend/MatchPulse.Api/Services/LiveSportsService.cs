@@ -640,6 +640,170 @@ public sealed partial class LiveSportsService(
                 }
             }
 
+            // Free fallback 1: OpenLigaDB (German Bundesliga — zero key, unlimited)
+            var isBundesligaTeam = teamName.Contains("Bayern", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Dortmund", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Leverkusen", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Leipzig", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Frankfurt", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Stuttgart", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Freiburg", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Wolfsburg", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Hoffenheim", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Mainz", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Augsburg", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Werder", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Gladbach", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Union Berlin", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("Heidenheim", StringComparison.OrdinalIgnoreCase)
+                || teamName.Contains("St. Pauli", StringComparison.OrdinalIgnoreCase);
+
+            if (isBundesligaTeam)
+            {
+                using var olDoc = await FetchJsonAsync($"https://api.openligadb.de/getmatchdata/bl1", null, ct);
+                if (olDoc is not null && olDoc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    var olGames = olDoc.RootElement.EnumerateArray()
+                        .Where(m =>
+                        {
+                            var fin = m.TryGetProperty("matchIsFinished", out var mf) && mf.GetBoolean();
+                            if (!fin) return false;
+                            var t1 = m.TryGetProperty("team1", out var e1) && e1.TryGetProperty("teamName", out var n1) ? n1.GetString() ?? "" : "";
+                            var t2 = m.TryGetProperty("team2", out var e2) && e2.TryGetProperty("teamName", out var n2) ? n2.GetString() ?? "" : "";
+                            return t1.Contains(teamName, StringComparison.OrdinalIgnoreCase) || t2.Contains(teamName, StringComparison.OrdinalIgnoreCase)
+                                || teamName.Contains(t1, StringComparison.OrdinalIgnoreCase) && t1.Length > 4
+                                || teamName.Contains(t2, StringComparison.OrdinalIgnoreCase) && t2.Length > 4;
+                        })
+                        .TakeLast(5)
+                        .Reverse()
+                        .ToList();
+
+                    if (olGames.Count > 0)
+                    {
+                        var last5 = new List<RecentGameDto>();
+                        var form = new List<string>();
+                        int gfSum = 0, gaSum = 0, pts = 0, o25 = 0, btts = 0, cs = 0;
+                        foreach (var m in olGames)
+                        {
+                            var t1 = m.GetProperty("team1").GetProperty("teamName").GetString() ?? "";
+                            var t2 = m.GetProperty("team2").GetProperty("teamName").GetString() ?? "";
+                            var isHome = t1.Contains(teamName, StringComparison.OrdinalIgnoreCase) || (teamName.Contains(t1, StringComparison.OrdinalIgnoreCase) && t1.Length > 4);
+                            int g1 = 0, g2 = 0;
+                            if (m.TryGetProperty("matchResults", out var resArr) && resArr.ValueKind == JsonValueKind.Array && resArr.GetArrayLength() > 0)
+                            {
+                                var finalRes = resArr[resArr.GetArrayLength() - 1];
+                                g1 = finalRes.TryGetProperty("pointsTeam1", out var p1) ? p1.GetInt32() : 0;
+                                g2 = finalRes.TryGetProperty("pointsTeam2", out var p2) ? p2.GetInt32() : 0;
+                            }
+                            var gf = isHome ? g1 : g2;
+                            var ga = isHome ? g2 : g1;
+                            var res = gf > ga ? "W" : gf == ga ? "D" : "L";
+                            var dtStr = m.TryGetProperty("matchDateTime", out var md) ? (md.GetString() ?? dateStr) : dateStr;
+                            if (dtStr.Length >= 10) dtStr = dtStr[..10];
+                            form.Add(res);
+                            pts += res == "W" ? 3 : res == "D" ? 1 : 0;
+                            gfSum += gf; gaSum += ga;
+                            if (gf + ga >= 3) o25++;
+                            if (gf > 0 && ga > 0) btts++;
+                            if (ga == 0) cs++;
+                            last5.Add(new RecentGameDto(dtStr, isHome ? t2 : t1, isHome ? "H" : "A", gf, ga, $"{gf}-{ga}", res));
+                        }
+                        var cnt = Math.Max(1, last5.Count);
+                        var ppg = Math.Round((double)pts / cnt, 2);
+                        var gfAvg = Math.Round((double)gfSum / cnt, 2);
+                        var gaAvg = Math.Round((double)gaSum / cnt, 2);
+                        var built = new TeamStatsDto(
+                            Name: teamName, ShortName: DataCatalog.Abbr(teamName), Color: DataCatalog.GetColor(teamName),
+                            Strength: Math.Clamp((int)Math.Round(66 + (ppg / 3.0) * 20 + (gfAvg - gaAvg) * 3.5), 55, 95),
+                            Form: form, PointsPerGame: ppg, GoalsForAvg: gfAvg, GoalsAgainstAvg: gaAvg, XgForAvg: gfAvg, XgAgainstAvg: gaAvg,
+                            Over25Pct: (int)Math.Round((double)o25 / cnt * 100), BttsPct: (int)Math.Round((double)btts / cnt * 100), CleanSheetPct: (int)Math.Round((double)cs / cnt * 100),
+                            Last5: last5
+                        );
+                        if (db is not null)
+                        {
+                            try
+                            {
+                                var json = JsonSerializer.Serialize(built, TeamJsonOpts);
+                                db.TeamStatsCache.Add(new TeamStatsCacheEntity { Key = cacheKey, Sport = "football", TeamName = teamName, Season = dateStr[..4], PayloadJson = json, UpdatedAt = DateTimeOffset.UtcNow });
+                                await db.SaveChangesAsync(ct);
+                            }
+                            catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Npgsql.NpgsqlException)
+                            {
+                                LogProviderUnavailable("Neon OpenLigaDB cache write", ex.Message);
+                            }
+                        }
+                        return built;
+                    }
+                }
+            }
+
+            // Free fallback 2: TheSportsDB (public v1 free key "3")
+            if (teamFetchesUsed < maxTeamFetchesPerSync + 6)
+            {
+                using var sDoc = await FetchJsonAsync($"https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t={Uri.EscapeDataString(teamName)}", null, ct);
+                if (sDoc is not null && sDoc.RootElement.TryGetProperty("teams", out var tList) && tList.ValueKind == JsonValueKind.Array && tList.GetArrayLength() > 0)
+                {
+                    var sdbId = tList[0].TryGetProperty("idTeam", out var idEl) ? idEl.GetString() : null;
+                    if (!string.IsNullOrEmpty(sdbId))
+                    {
+                        using var eDoc = await FetchJsonAsync($"https://www.thesportsdb.com/api/v1/json/3/eventslast.php?id={Uri.EscapeDataString(sdbId)}", null, ct);
+                        if (eDoc is not null && eDoc.RootElement.TryGetProperty("results", out var evArr) && evArr.ValueKind == JsonValueKind.Array && evArr.GetArrayLength() > 0)
+                        {
+                            var last5 = new List<RecentGameDto>();
+                            var form = new List<string>();
+                            int gfSum = 0, gaSum = 0, pts = 0, o25 = 0, btts = 0, cs = 0;
+                            foreach (var ev in evArr.EnumerateArray().Take(5))
+                            {
+                                var hName = ev.TryGetProperty("strHomeTeam", out var hn) ? hn.GetString() ?? "" : "";
+                                var aName = ev.TryGetProperty("strAwayTeam", out var an) ? an.GetString() ?? "" : "";
+                                if (!int.TryParse(ev.TryGetProperty("intHomeScore", out var hs) ? hs.GetString() : null, out var hg)) continue;
+                                if (!int.TryParse(ev.TryGetProperty("intAwayScore", out var ascore) ? ascore.GetString() : null, out var ag)) continue;
+                                var isHome = hName.Contains(teamName, StringComparison.OrdinalIgnoreCase) || teamName.Contains(hName, StringComparison.OrdinalIgnoreCase);
+                                var gf = isHome ? hg : ag;
+                                var ga = isHome ? ag : hg;
+                                var res = gf > ga ? "W" : gf == ga ? "D" : "L";
+                                var dtStr = ev.TryGetProperty("dateEvent", out var de) ? de.GetString() ?? dateStr : dateStr;
+                                form.Add(res);
+                                pts += res == "W" ? 3 : res == "D" ? 1 : 0;
+                                gfSum += gf; gaSum += ga;
+                                if (gf + ga >= 3) o25++;
+                                if (gf > 0 && ga > 0) btts++;
+                                if (ga == 0) cs++;
+                                last5.Add(new RecentGameDto(dtStr, isHome ? aName : hName, isHome ? "H" : "A", gf, ga, $"{gf}-{ga}", res));
+                            }
+                            if (last5.Count > 0)
+                            {
+                                var cnt = last5.Count;
+                                var ppg = Math.Round((double)pts / cnt, 2);
+                                var gfAvg = Math.Round((double)gfSum / cnt, 2);
+                                var gaAvg = Math.Round((double)gaSum / cnt, 2);
+                                var built = new TeamStatsDto(
+                                    Name: teamName, ShortName: DataCatalog.Abbr(teamName), Color: DataCatalog.GetColor(teamName),
+                                    Strength: Math.Clamp((int)Math.Round(66 + (ppg / 3.0) * 20 + (gfAvg - gaAvg) * 3.5), 55, 95),
+                                    Form: form, PointsPerGame: ppg, GoalsForAvg: gfAvg, GoalsAgainstAvg: gaAvg, XgForAvg: gfAvg, XgAgainstAvg: gaAvg,
+                                    Over25Pct: (int)Math.Round((double)o25 / cnt * 100), BttsPct: (int)Math.Round((double)btts / cnt * 100), CleanSheetPct: (int)Math.Round((double)cs / cnt * 100),
+                                    Last5: last5
+                                );
+                                if (db is not null)
+                                {
+                                    try
+                                    {
+                                        var json = JsonSerializer.Serialize(built, TeamJsonOpts);
+                                        db.TeamStatsCache.Add(new TeamStatsCacheEntity { Key = cacheKey, Sport = "football", TeamName = teamName, Season = dateStr[..4], PayloadJson = json, UpdatedAt = DateTimeOffset.UtcNow });
+                                        await db.SaveChangesAsync(ct);
+                                    }
+                                    catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Npgsql.NpgsqlException)
+                                    {
+                                        LogProviderUnavailable("Neon TheSportsDB cache write", ex.Message);
+                                    }
+                                }
+                                return built;
+                            }
+                        }
+                    }
+                }
+            }
+
             return new TeamStatsDto(
                 Name: teamName, ShortName: DataCatalog.Abbr(teamName), Color: DataCatalog.GetColor(teamName),
                 Strength: 74, Form: [], PointsPerGame: 1.35,

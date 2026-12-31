@@ -14,6 +14,7 @@ public sealed class SafeHttpGuard
         "api-live.euroleague.net",
         "live.euroleague.net",
         "www.thesportsdb.com",
+        "api.openligadb.de",
         "v3.football.api-sports.io",
         "api.football-data.org",
         "api.the-odds-api.com"
