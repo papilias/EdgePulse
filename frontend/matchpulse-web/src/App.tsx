@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchSlate } from "./api";
 import { MatchDetailDrawer } from "./components/MatchDetailDrawer";
 import { MatchRow } from "./components/MatchRow";
+import { ProfitSimulator } from "./components/ProfitSimulator";
 import { SettingsModal } from "./components/SettingsModal";
 import { SlipDrawer } from "./components/SlipDrawer";
 import { t } from "./i18n";
@@ -275,7 +276,7 @@ export default function App() {
         </section>
 
         <section className="nav-tabs">
-          {(["all", "live", "value", "football", "nba", "euroleague", "women", "picks", "referees", "finished"] as TabId[]).map((id) => (
+          {(["all", "live", "value", "football", "nba", "euroleague", "women", "picks", "referees", "simulator", "finished"] as TabId[]).map((id) => (
             <button key={id} className={`nav-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
               <span>
                 {id === "all"
@@ -286,8 +287,10 @@ export default function App() {
                       ? (lang === "el" ? "Value Bets (+EV)" : "Value Bets (+EV)")
                       : id === "women"
                         ? (lang === "el" ? "Γυναίκες" : "Women")
-                        : id === "finished"
-                          ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
+                        : id === "simulator"
+                          ? (lang === "el" ? "Simulator & Hit-Rate" : "Simulator & Hit-Rate")
+                          : id === "finished"
+                            ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
                       : id === "football"
                         ? t(lang, "tabFootball")
                         : id === "nba"
@@ -354,7 +357,9 @@ export default function App() {
           </div>
         </section>
 
-        {filtered.length === 0 ? (
+        {tab === "simulator" ? (
+          <ProfitSimulator lang={lang} />
+        ) : filtered.length === 0 ? (
           <div className="empty-state">{t(lang, "noMatches")}</div>
         ) : tab === "picks" ? (
           <div className="cards-grid">

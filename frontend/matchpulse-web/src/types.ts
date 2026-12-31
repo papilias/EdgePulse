@@ -1,6 +1,51 @@
 export type Lang = "el" | "en";
 export type Sport = "football" | "nba" | "euroleague";
-export type TabId = "all" | "live" | "value" | "football" | "nba" | "euroleague" | "women" | "picks" | "referees" | "finished";
+export type TabId = "all" | "live" | "value" | "football" | "nba" | "euroleague" | "women" | "picks" | "referees" | "simulator" | "finished";
+
+export interface StatLineDto {
+  label: string;
+  home: string;
+  away: string;
+}
+
+export interface PlayerStatDto {
+  name: string;
+  team: string;
+  primary: string;
+  secondary: string;
+  rating: string;
+}
+
+export interface InjuryDto {
+  player: string;
+  team: string;
+  reason: string;
+}
+
+export interface MatchCenterDto {
+  matchId: string;
+  sport: string;
+  source: string;
+  teamStats: StatLineDto[];
+  players: PlayerStatDto[];
+  injuries: InjuryDto[];
+}
+
+export interface HitRateSportDto {
+  sport: string;
+  total: number;
+  hits: number;
+  pct: number;
+}
+
+export interface HitRateDto {
+  totalFinished: number;
+  bestPickHits: number;
+  bestPickPct: number;
+  winnerHits: number;
+  winnerPct: number;
+  bySport: HitRateSportDto[];
+}
 
 export interface ScoreDto {
   home: number;

@@ -1,4 +1,4 @@
-import type { Lang, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
+import type { HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
 
 const BASE = "/api";
 
@@ -51,4 +51,17 @@ export async function fetchHealth(): Promise<{ ok: boolean; runtime: string; sec
   const res = await fetch(`${BASE}/health`);
   if (!res.ok) throw new Error("Health check failed");
   return (await res.json()) as { ok: boolean; runtime: string; security: string };
+}
+
+export async function fetchMatchCenter(matchId: string, sport: string): Promise<MatchCenterDto> {
+  const params = new URLSearchParams({ sport });
+  const res = await fetch(`${BASE}/matches/${encodeURIComponent(matchId)}/stats?${params.toString()}`);
+  if (!res.ok) throw new Error(`Stats ${res.status}`);
+  return (await res.json()) as MatchCenterDto;
+}
+
+export async function fetchHitRate(): Promise<HitRateDto> {
+  const res = await fetch(`${BASE}/analytics/hitrate`);
+  if (!res.ok) throw new Error(`HitRate ${res.status}`);
+  return (await res.json()) as HitRateDto;
 }

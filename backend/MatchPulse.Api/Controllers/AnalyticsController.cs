@@ -1,0 +1,379 @@
+using System.Text.Json;
+using MatchPulse.Api.Data;
+using MatchPulse.Api.Models;
+using MatchPulse.Api.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace MatchPulse.Api.Controllers;
+
+public sealed record StatLineDto(string Label, string Home, string Away);
+public sealed record PlayerStatDto(string Name, string Team, string Primary, string Secondary, string Rating);
+public sealed record InjuryDto(string Player, string Team, string Reason);
+
+public sealed record MatchCenterDto(
+    string MatchId,
+    string Sport,
+    string Source,
+    List<StatLineDto> TeamStats,
+    List<PlayerStatDto> Players,
+    List<InjuryDto> Injuries
+);
+
+public sealed record HitRateSportDto(string Sport, int Total, int Hits, double Pct);
+public sealed record HitRateDto(
+    int TotalFinished,
+    int BestPickHits,
+    double BestPickPct,
+    int WinnerHits,
+    double WinnerPct,
+    List<HitRateSportDto> BySport
+);
+
+[ApiController]
+[Route("api")]
+public sealed partial class AnalyticsController(
+    IHttpClientFactory httpFactory,
+    SafeHttpGuard guard,
+    IConfiguration config,
+    ILogger<AnalyticsController> logger,
+    MatchPulseDbContext? db = null) : ControllerBase
+{
+    private static readonly JsonSerializerOptions JsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "MatchCenter fetch issue for {MatchId}: {Msg}")]
+    private partial void LogStatsIssue(string matchId, string msg);
+
+    private async Task<JsonDocument?> FetchSafeJsonAsync(string url, Dictionary<string, string>? headers, CancellationToken ct)
+    {
+        var (ok, uri, _) = await guard.ValidateAsync(url, ct);
+        if (!ok || uri is null) return null;
+        try
+        {
+            var client = httpFactory.CreateClient("sports");
+            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+            if (headers is not null)
+                foreach (var kv in headers) req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+            using var res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!res.IsSuccessStatusCode) return null;
+            await using var stream = await res.Content.ReadAsStreamAsync(ct);
+            return await JsonDocument.ParseAsync(stream, new JsonDocumentOptions { MaxDepth = 24 }, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            LogStatsIssue(url, ex.Message);
+            return null;
+        }
+    }
+
+    [HttpGet("matches/{matchId}/stats")]
+    public async Task<ActionResult<MatchCenterDto>> GetMatchStats(
+        string matchId,
+        [FromQuery] string sport = "football",
+        CancellationToken ct = default)
+    {
+        var cacheKey = $"mc:{matchId}";
+        if (db is not null)
+        {
+            try
+            {
+                var row = await db.TeamStatsCache.AsNoTracking().FirstOrDefaultAsync(x => x.Key == cacheKey, ct);
+                if (row is not null && (DateTimeOffset.UtcNow - row.UpdatedAt).TotalMinutes < 15)
+                {
+                    var cached = JsonSerializer.Deserialize<MatchCenterDto>(row.PayloadJson, JsonOpts);
+                    if (cached is not null) return Ok(cached);
+                }
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or Npgsql.NpgsqlException)
+            {
+                LogStatsIssue(matchId, ex.Message);
+            }
+        }
+
+        MatchCenterDto result;
+        if (matchId.StartsWith("apifb-", StringComparison.Ordinal))
+            result = await FetchApiFootballCenterAsync(matchId, ct);
+        else if (matchId.StartsWith("espn-nba-", StringComparison.Ordinal))
+            result = await FetchEspnNbaCenterAsync(matchId, ct);
+        else if (matchId.StartsWith("el-", StringComparison.Ordinal))
+            result = await FetchEuroLeagueCenterAsync(matchId, ct);
+        else
+            result = new MatchCenterDto(matchId, sport, "No live boxscore provider for this fixture", [], [], []);
+
+        if (db is not null && (result.TeamStats.Count > 0 || result.Players.Count > 0 || result.Injuries.Count > 0))
+        {
+            try
+            {
+                var json = JsonSerializer.Serialize(result, JsonOpts);
+                var existing = await db.TeamStatsCache.FirstOrDefaultAsync(x => x.Key == cacheKey, ct);
+                if (existing is null)
+                {
+                    db.TeamStatsCache.Add(new TeamStatsCacheEntity
+                    {
+                        Key = cacheKey, Sport = result.Sport, TeamName = matchId,
+                        Season = DateTime.UtcNow.Year.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        PayloadJson = json, UpdatedAt = DateTimeOffset.UtcNow
+                    });
+                }
+                else
+                {
+                    existing.PayloadJson = json;
+                    existing.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+                await db.SaveChangesAsync(ct);
+            }
+            catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Npgsql.NpgsqlException)
+            {
+                LogStatsIssue(matchId, ex.Message);
+            }
+        }
+
+        return Ok(result);
+    }
+
+    private async Task<MatchCenterDto> FetchApiFootballCenterAsync(string matchId, CancellationToken ct)
+    {
+        var apiKey = Request.Headers["x-apisports-key"].FirstOrDefault() ?? config["MatchPulse:ApiFootballKey"];
+        if (string.IsNullOrWhiteSpace(apiKey))
+            return new MatchCenterDto(matchId, "football", "API-Football key not configured", [], [], []);
+
+        var fid = matchId["apifb-".Length..];
+        var headers = new Dictionary<string, string> { ["x-apisports-key"] = apiKey };
+        var statsTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/statistics?fixture={Uri.EscapeDataString(fid)}", headers, ct);
+        var injTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/injuries?fixture={Uri.EscapeDataString(fid)}", headers, ct);
+        var playersTask = FetchSafeJsonAsync($"https://v3.football.api-sports.io/fixtures/players?fixture={Uri.EscapeDataString(fid)}", headers, ct);
+
+        await Task.WhenAll(statsTask, injTask, playersTask);
+        using var statsDoc = statsTask.Result;
+        using var injDoc = injTask.Result;
+        using var playersDoc = playersTask.Result;
+
+        var teamStats = new List<StatLineDto>();
+        if (statsDoc is not null && statsDoc.RootElement.TryGetProperty("response", out var sArr) && sArr.ValueKind == JsonValueKind.Array && sArr.GetArrayLength() >= 2)
+        {
+            var hStats = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var aStats = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<string>();
+
+            static void ParseSide(JsonElement teamEl, Dictionary<string, string> target, List<string>? ord)
+            {
+                if (!teamEl.TryGetProperty("statistics", out var list) || list.ValueKind != JsonValueKind.Array) return;
+                foreach (var st in list.EnumerateArray())
+                {
+                    var type = st.TryGetProperty("type", out var t) ? t.GetString() ?? "" : "";
+                    if (string.IsNullOrEmpty(type)) continue;
+                    var val = st.TryGetProperty("value", out var v) ? v.ValueKind switch
+                    {
+                        JsonValueKind.Number => v.ToString(),
+                        JsonValueKind.String => v.GetString() ?? "0",
+                        _ => "0"
+                    } : "0";
+                    target[type] = val;
+                    if (ord is not null && !ord.Contains(type)) ord.Add(type);
+                }
+            }
+
+            ParseSide(sArr[0], hStats, order);
+            ParseSide(sArr[1], aStats, null);
+
+            foreach (var key in order)
+            {
+                teamStats.Add(new StatLineDto(key, hStats.GetValueOrDefault(key, "0"), aStats.GetValueOrDefault(key, "0")));
+            }
+        }
+
+        var injuries = new List<InjuryDto>();
+        if (injDoc is not null && injDoc.RootElement.TryGetProperty("response", out var iArr) && iArr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in iArr.EnumerateArray().Take(20))
+            {
+                var pName = item.TryGetProperty("player", out var pl) && pl.TryGetProperty("name", out var pn) ? pn.GetString() ?? "" : "";
+                var reason = item.TryGetProperty("player", out var pl2) && pl2.TryGetProperty("reason", out var pr) ? pr.GetString() ?? "Out" : "Out";
+                var tName = item.TryGetProperty("team", out var tm) && tm.TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : "";
+                if (!string.IsNullOrEmpty(pName))
+                    injuries.Add(new InjuryDto(pName, tName, reason));
+            }
+        }
+
+        var players = new List<PlayerStatDto>();
+        if (playersDoc is not null && playersDoc.RootElement.TryGetProperty("response", out var pArr) && pArr.ValueKind == JsonValueKind.Array)
+        {
+            var temp = new List<(double Rating, PlayerStatDto Dto)>();
+            foreach (var teamEntry in pArr.EnumerateArray())
+            {
+                var tName = teamEntry.TryGetProperty("team", out var tm) && tm.TryGetProperty("name", out var tn) ? tn.GetString() ?? "" : "";
+                if (!teamEntry.TryGetProperty("players", out var pList) || pList.ValueKind != JsonValueKind.Array) continue;
+                foreach (var pe in pList.EnumerateArray())
+                {
+                    var name = pe.TryGetProperty("player", out var pl) && pl.TryGetProperty("name", out var pn) ? pn.GetString() ?? "" : "";
+                    if (!pe.TryGetProperty("statistics", out var stArr) || stArr.GetArrayLength() == 0) continue;
+                    var s = stArr[0];
+                    var ratingStr = s.TryGetProperty("games", out var gm) && gm.TryGetProperty("rating", out var rt) && rt.ValueKind == JsonValueKind.String ? rt.GetString() ?? "—" : "—";
+                    _ = double.TryParse(ratingStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var rNum);
+                    var goals = s.TryGetProperty("goals", out var g) && g.TryGetProperty("total", out var gt) && gt.ValueKind == JsonValueKind.Number ? gt.GetInt32() : 0;
+                    var assists = s.TryGetProperty("goals", out var g2) && g2.TryGetProperty("assists", out var ga) && ga.ValueKind == JsonValueKind.Number ? ga.GetInt32() : 0;
+                    var yc = s.TryGetProperty("cards", out var c) && c.TryGetProperty("yellow", out var cy) && cy.ValueKind == JsonValueKind.Number ? cy.GetInt32() : 0;
+                    var rc = s.TryGetProperty("cards", out var c2) && c2.TryGetProperty("red", out var cr) && cr.ValueKind == JsonValueKind.Number ? cr.GetInt32() : 0;
+                    var shots = s.TryGetProperty("shots", out var sh) && sh.TryGetProperty("total", out var sht) && sht.ValueKind == JsonValueKind.Number ? sht.GetInt32() : 0;
+                    temp.Add((rNum, new PlayerStatDto(name, tName, $"{goals}G / {assists}A", $"{shots} SH • {yc}Y/{rc}R", ratingStr)));
+                }
+            }
+            players = temp.OrderByDescending(x => x.Rating).Take(14).Select(x => x.Dto).ToList();
+        }
+
+        return new MatchCenterDto(matchId, "football", "API-Football v3 (Real Boxscore & Injuries)", teamStats, players, injuries);
+    }
+
+    private async Task<MatchCenterDto> FetchEspnNbaCenterAsync(string matchId, CancellationToken ct)
+    {
+        var eid = matchId["espn-nba-".Length..];
+        using var doc = await FetchSafeJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event={Uri.EscapeDataString(eid)}", null, ct);
+        if (doc is null) return new MatchCenterDto(matchId, "nba", "ESPN NBA unavailable", [], [], []);
+
+        var teamStats = new List<StatLineDto>();
+        var players = new List<PlayerStatDto>();
+        if (doc.RootElement.TryGetProperty("boxscore", out var box))
+        {
+            if (box.TryGetProperty("teams", out var tArr) && tArr.ValueKind == JsonValueKind.Array && tArr.GetArrayLength() >= 2)
+            {
+                var hMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var aMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var order = new List<string>();
+                static void ParseTeam(JsonElement el, Dictionary<string, string> map, List<string>? ord)
+                {
+                    if (!el.TryGetProperty("statistics", out var stats) || stats.ValueKind != JsonValueKind.Array) return;
+                    foreach (var s in stats.EnumerateArray())
+                    {
+                        var lbl = s.TryGetProperty("label", out var l) ? l.GetString() ?? "" : "";
+                        var val = s.TryGetProperty("displayValue", out var dv) ? dv.GetString() ?? "—" : "—";
+                        if (string.IsNullOrEmpty(lbl)) continue;
+                        map[lbl] = val;
+                        if (ord is not null && !ord.Contains(lbl)) ord.Add(lbl);
+                    }
+                }
+                ParseTeam(tArr[0], hMap, order);
+                ParseTeam(tArr[1], aMap, null);
+                foreach (var k in order)
+                    teamStats.Add(new StatLineDto(k, hMap.GetValueOrDefault(k, "—"), aMap.GetValueOrDefault(k, "—")));
+            }
+
+            if (box.TryGetProperty("players", out var pGroups) && pGroups.ValueKind == JsonValueKind.Array)
+            {
+                var temp = new List<(int Pts, PlayerStatDto Dto)>();
+                foreach (var grp in pGroups.EnumerateArray())
+                {
+                    var tName = grp.TryGetProperty("team", out var tm) && tm.TryGetProperty("displayName", out var dn) ? dn.GetString() ?? "" : "";
+                    if (!grp.TryGetProperty("statistics", out var stArr) || stArr.GetArrayLength() == 0) continue;
+                    var athletes = stArr[0].TryGetProperty("athletes", out var ath) ? ath : default;
+                    if (athletes.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var a in athletes.EnumerateArray())
+                    {
+                        var name = a.TryGetProperty("athlete", out var ao) && ao.TryGetProperty("displayName", out var dn2) ? dn2.GetString() ?? "" : "";
+                        if (!a.TryGetProperty("stats", out var stats) || stats.ValueKind != JsonValueKind.Array || stats.GetArrayLength() < 14) continue;
+                        var ptsStr = stats[13].GetString() ?? "0";
+                        _ = int.TryParse(ptsStr, out var pts);
+                        var reb = stats[6].GetString() ?? "0";
+                        var ast = stats[7].GetString() ?? "0";
+                        temp.Add((pts, new PlayerStatDto(name, tName, $"{ptsStr} PTS", $"{reb} REB • {ast} AST", ptsStr)));
+                    }
+                }
+                players = temp.OrderByDescending(x => x.Pts).Take(14).Select(x => x.Dto).ToList();
+            }
+        }
+
+        return new MatchCenterDto(matchId, "nba", "ESPN NBA (Official Live Boxscore)", teamStats, players, []);
+    }
+
+    private async Task<MatchCenterDto> FetchEuroLeagueCenterAsync(string matchId, CancellationToken ct)
+    {
+        var parts = matchId.Split('-');
+        if (parts.Length < 3) return new MatchCenterDto(matchId, "euroleague", "Invalid EuroLeague ID", [], [], []);
+        var season = parts[1];
+        var code = parts[2];
+        using var doc = await FetchSafeJsonAsync($"https://live.euroleague.net/api/Boxscore?gamecode={Uri.EscapeDataString(code)}&seasoncode={Uri.EscapeDataString(season)}", null, ct);
+        if (doc is null || !doc.RootElement.TryGetProperty("Stats", out var sArr) || sArr.ValueKind != JsonValueKind.Array)
+            return new MatchCenterDto(matchId, "euroleague", "Boxscore available once game tips off", [], [], []);
+
+        var players = new List<(int Pir, PlayerStatDto Dto)>();
+        foreach (var teamBlock in sArr.EnumerateArray())
+        {
+            var tName = teamBlock.TryGetProperty("Team", out var tn) ? tn.GetString() ?? "" : "";
+            if (!teamBlock.TryGetProperty("PlayersStats", out var pArr) || pArr.ValueKind != JsonValueKind.Array) continue;
+            foreach (var p in pArr.EnumerateArray())
+            {
+                var name = p.TryGetProperty("Player", out var pn) ? pn.GetString() ?? "" : "";
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                var pts = p.TryGetProperty("Points", out var pt) && pt.ValueKind == JsonValueKind.Number ? pt.GetInt32() : 0;
+                var reb = p.TryGetProperty("TotalRebounds", out var rb) && rb.ValueKind == JsonValueKind.Number ? rb.GetInt32() : 0;
+                var ast = p.TryGetProperty("Assistances", out var asst) && asst.ValueKind == JsonValueKind.Number ? asst.GetInt32() : 0;
+                var pir = p.TryGetProperty("Valuation", out var val) && val.ValueKind == JsonValueKind.Number ? val.GetInt32() : 0;
+                players.Add((pir, new PlayerStatDto(name, tName, $"{pts} PTS", $"{reb} REB • {ast} AST", $"PIR {pir}")));
+            }
+        }
+
+        return new MatchCenterDto(
+            matchId, "euroleague", "EuroLeague Official Boxscore",
+            [], players.OrderByDescending(x => x.Pir).Take(14).Select(x => x.Dto).ToList(), []
+        );
+    }
+
+    [HttpGet("analytics/hitrate")]
+    public async Task<ActionResult<HitRateDto>> GetHitRate(CancellationToken ct = default)
+    {
+        if (db is null) return Ok(new HitRateDto(0, 0, 0, 0, 0, []));
+
+        try
+        {
+            var rows = await db.DailySlates.AsNoTracking().OrderByDescending(x => x.UpdatedAt).Take(40).ToListAsync(ct);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var bySport = new Dictionary<string, (int Total, int Hits)>(StringComparer.OrdinalIgnoreCase);
+            int total = 0, bestHits = 0, winHits = 0;
+
+            foreach (var r in rows)
+            {
+                var slate = JsonSerializer.Deserialize<SlateResponseDto>(r.PayloadJson, JsonOpts);
+                if (slate?.Items is null) continue;
+                foreach (var it in slate.Items)
+                {
+                    if (it.Match.Status != "finished" || it.Match.Score is null) continue;
+                    if (!seen.Add(it.Match.Id)) continue;
+
+                    var hg = it.Match.Score.Home;
+                    var ag = it.Match.Score.Away;
+                    var actualWinner = hg > ag ? "1" : hg == ag ? "X" : "2";
+                    var predWinner = it.Prediction.HomeProb >= it.Prediction.AwayProb && it.Prediction.HomeProb >= it.Prediction.DrawProb ? "1"
+                        : it.Prediction.DrawProb >= it.Prediction.AwayProb ? "X" : "2";
+
+                    total++;
+                    var won = actualWinner == predWinner;
+                    if (won) winHits++;
+
+                    var lbl = it.Prediction.BestPick.ShortLabel.ToUpperInvariant();
+                    var bestWon = lbl.StartsWith("1X", StringComparison.Ordinal) ? (hg >= ag)
+                        : lbl.StartsWith("X2", StringComparison.Ordinal) ? (ag >= hg)
+                        : lbl.StartsWith('1') || lbl.StartsWith($"ML {it.Match.Home.ShortName.ToUpperInvariant()}", StringComparison.Ordinal) ? (hg > ag)
+                        : lbl.StartsWith('2') || lbl.StartsWith($"ML {it.Match.Away.ShortName.ToUpperInvariant()}", StringComparison.Ordinal) ? (ag > hg)
+                        : lbl.Contains("OVER 2.5", StringComparison.Ordinal) ? (hg + ag >= 3)
+                        : lbl.Contains("UNDER 2.5", StringComparison.Ordinal) ? (hg + ag <= 2)
+                        : lbl.Contains("GG", StringComparison.Ordinal) ? (hg > 0 && ag > 0)
+                        : won;
+                    if (bestWon) bestHits++;
+
+                    var cur = bySport.GetValueOrDefault(it.Match.Sport);
+                    bySport[it.Match.Sport] = (cur.Total + 1, cur.Hits + (bestWon ? 1 : 0));
+                }
+            }
+
+            var list = bySport.Select(kv => new HitRateSportDto(kv.Key, kv.Value.Total, kv.Value.Hits, kv.Value.Total > 0 ? Math.Round((double)kv.Value.Hits / kv.Value.Total * 100, 1) : 0)).ToList();
+            return Ok(new HitRateDto(
+                total, bestHits, total > 0 ? Math.Round((double)bestHits / total * 100, 1) : 0,
+                winHits, total > 0 ? Math.Round((double)winHits / total * 100, 1) : 0, list
+            ));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or Npgsql.NpgsqlException)
+        {
+            LogStatsIssue("hitrate", ex.Message);
+            return Ok(new HitRateDto(0, 0, 0, 0, 0, []));
+        }
+    }
+}

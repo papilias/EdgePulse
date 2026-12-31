@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { simulateMatch } from "../api";
+import { fetchMatchCenter, simulateMatch } from "../api";
 import { t } from "../i18n";
-import type { Lang, MatchWithPredictionDto, PredictionDto } from "../types";
+import type { Lang, MatchCenterDto, MatchWithPredictionDto, PredictionDto } from "../types";
 import { CompBar, RadarChart, ScoreHeatmap, StrictnessGauge } from "./Charts";
 
-type DrawerTab = "predictions" | "stats" | "referee" | "h2h";
+type DrawerTab = "predictions" | "live" | "stats" | "referee" | "h2h";
 
 interface Props {
   item: MatchWithPredictionDto;
@@ -24,6 +24,8 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
   const [homeAdv, setHomeAdv] = useState(112);
   const [refW, setRefW] = useState(100);
   const [simLoading, setSimLoading] = useState(false);
+  const [center, setCenter] = useState<MatchCenterDto | null>(null);
+  const [centerLoading, setCenterLoading] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -31,7 +33,17 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
     setFormW(65);
     setHomeAdv(112);
     setRefW(100);
+    setCenter(null);
   }, [item, initialTab]);
+
+  useEffect(() => {
+    if (tab !== "live" || center || centerLoading) return;
+    setCenterLoading(true);
+    void fetchMatchCenter(m.id, m.sport)
+      .then((res) => setCenter(res))
+      .catch(() => setCenter({ matchId: m.id, sport: m.sport, source: "Unavailable", teamStats: [], players: [], injuries: [] }))
+      .finally(() => setCenterLoading(false));
+  }, [tab, center, centerLoading, m.id, m.sport]);
 
   async function runSimulate(fw: number, ha: number, rw: number) {
     setSimLoading(true);
@@ -104,14 +116,96 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
         </div>
 
         <div className="drawer-tabs">
-          {(["predictions", "stats", "referee", "h2h"] as DrawerTab[]).map((id) => (
+          {(["predictions", "live", "stats", "referee", "h2h"] as DrawerTab[]).map((id) => (
             <button key={id} className={`drawer-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
-              {id === "predictions" ? t(lang, "dtabPred") : id === "stats" ? t(lang, "dtabStats") : id === "referee" ? t(lang, "dtabRef") : t(lang, "dtabH2h")}
+              {id === "predictions"
+                ? t(lang, "dtabPred")
+                : id === "live"
+                  ? (lang === "el" ? "Live Stats & Παίκτες" : "Live Stats & Players")
+                  : id === "stats"
+                    ? t(lang, "dtabStats")
+                    : id === "referee"
+                      ? t(lang, "dtabRef")
+                      : t(lang, "dtabH2h")}
             </button>
           ))}
         </div>
 
         <div className="drawer-body">
+          {tab === "live" && (
+            <>
+              {centerLoading ? (
+                <div className="panel" style={{ textAlign: "center", color: "var(--text-secondary)" }}>
+                  {lang === "el" ? "Φόρτωση live boxscore, κόρνερ, καρτών & παικτών..." : "Loading live boxscore, corners, cards & players..."}
+                </div>
+              ) : (
+                <>
+                  <div className="panel">
+                    <h4 className="panel-title">
+                      <span>{lang === "el" ? "Στατιστικά Αγώνα (Κόρνερ, Οφσάιντ, Κάρτες, Σουτ)" : "Match Statistics (Corners, Offsides, Cards, Shots)"}</span>
+                      <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 400 }}>{center?.source}</span>
+                    </h4>
+                    {center && center.teamStats.length > 0 ? (
+                      <table className="data-table">
+                        <thead><tr><th>{m.home.shortName}</th><th>Stat</th><th>{m.away.shortName}</th></tr></thead>
+                        <tbody>
+                          {center.teamStats.map((s) => (
+                            <tr key={s.label}>
+                              <td><strong>{s.home}</strong></td>
+                              <td style={{ color: "var(--text-secondary)" }}>{s.label}</td>
+                              <td><strong>{s.away}</strong></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                        {lang === "el" ? "Δεν υπάρχουν ακόμα διαθέσιμα live στατιστικά (θα εμφανιστούν μόλις ξεκινήσει ο αγώνας)." : "Live stats will appear once the match begins."}
+                      </div>
+                    )}
+                  </div>
+
+                  {center && center.injuries.length > 0 && (
+                    <div className="panel">
+                      <h4 className="panel-title">{lang === "el" ? "Απουσίες / Τραυματισμοί" : "Injuries & Absences"}</h4>
+                      <table className="data-table">
+                        <thead><tr><th>Player</th><th>Team</th><th>Reason</th></tr></thead>
+                        <tbody>
+                          {center.injuries.map((inj, i) => (
+                            <tr key={i}>
+                              <td><strong>{inj.player}</strong></td>
+                              <td style={{ color: "var(--text-secondary)" }}>{inj.team}</td>
+                              <td style={{ color: "#fbbf24" }}>{inj.reason}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {center && center.players.length > 0 && (
+                    <div className="panel">
+                      <h4 className="panel-title">{lang === "el" ? "Κορυφαίοι Παίκτες" : "Top Players"}</h4>
+                      <table className="data-table">
+                        <thead><tr><th>Player</th><th>Team</th><th>Stats</th><th>Detail</th><th>Rating</th></tr></thead>
+                        <tbody>
+                          {center.players.map((pl, i) => (
+                            <tr key={i}>
+                              <td><strong>{pl.name}</strong></td>
+                              <td style={{ color: "var(--text-secondary)" }}>{pl.team}</td>
+                              <td>{pl.primary}</td>
+                              <td style={{ fontSize: 11.5, color: "var(--text-secondary)" }}>{pl.secondary}</td>
+                              <td><strong style={{ color: "var(--primary-glow)" }}>{pl.rating}</strong></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
           {tab === "predictions" && (
             <>
               <div className="callout callout-info">
