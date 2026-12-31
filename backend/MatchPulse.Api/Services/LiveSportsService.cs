@@ -145,12 +145,12 @@ public sealed partial class LiveSportsService(
 
     private async Task<List<MatchDto>> FetchEspnSoccerAsync(string dateStr, string ymd, CancellationToken ct)
     {
-        using var doc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates={ymd}&limit=250", null, ct);
+        using var doc = await FetchJsonAsync($"https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates={ymd}&limit=500", null, ct);
         if (doc is null || !doc.RootElement.TryGetProperty("events", out var events) || events.ValueKind != JsonValueKind.Array)
             return [];
 
         var list = new List<MatchDto>();
-        foreach (var ev in events.EnumerateArray().Take(300))
+        foreach (var ev in events.EnumerateArray())
         {
             if (!ev.TryGetProperty("competitions", out var comps) || comps.GetArrayLength() == 0) continue;
             var comp = comps[0];
@@ -822,7 +822,7 @@ public sealed partial class LiveSportsService(
             );
         }
 
-        foreach (var item in resp.EnumerateArray().Take(120))
+        foreach (var item in resp.EnumerateArray())
         {
             var fix = item.GetProperty("fixture");
             var league = item.GetProperty("league");
@@ -888,7 +888,7 @@ public sealed partial class LiveSportsService(
             return [];
 
         var list = new List<MatchDto>();
-        foreach (var m in matches.EnumerateArray().Take(80))
+        foreach (var m in matches.EnumerateArray())
         {
             var id = m.GetProperty("id").GetInt32();
             var homeName = m.GetProperty("homeTeam").GetProperty("name").GetString() ?? "Home";

@@ -150,7 +150,7 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
     return defaultFootballTeam(teamName);
   }
 
-  for (const item of resp.slice(0, 100)) {
+  for (const item of resp) {
     const fix = item.fixture ?? {};
     const league = item.league ?? {};
     const teams = item.teams ?? {};
