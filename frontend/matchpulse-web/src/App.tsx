@@ -82,6 +82,9 @@ export default function App() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = items.filter(({ match: m, prediction: p }) => {
+      if (tab === "live" && m.status !== "live") return false;
+      if (tab === "finished" && m.status !== "finished") return false;
+      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks") && status !== "finished" && m.status === "finished") return false;
       if (tab === "football" && m.sport !== "football") return false;
       if (tab === "nba" && m.sport !== "nba") return false;
       if (tab === "euroleague" && m.sport !== "euroleague") return false;
@@ -159,7 +162,10 @@ export default function App() {
             </div>
           </div>
           <div className="date-controls">
-            <input type="date" className="date-input" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+            <input type="date" lang="el-GR" className="date-input" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
+            <span style={{ fontSize: 12, color: "var(--muted)", whiteSpace: "nowrap" }}>
+              {date.split("-").reverse().join("/")}
+            </span>
             <button className="ghost-btn btn-sm" onClick={() => setDate(todayStr())}>{t(lang, "today")}</button>
           </div>
         </div>
@@ -225,10 +231,24 @@ export default function App() {
         </section>
 
         <section className="nav-tabs">
-          {(["all", "football", "nba", "euroleague", "picks", "referees"] as TabId[]).map((id) => (
+          {(["all", "live", "football", "nba", "euroleague", "picks", "referees", "finished"] as TabId[]).map((id) => (
             <button key={id} className={`nav-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
               <span>
-                {id === "all" ? t(lang, "tabAll") : id === "football" ? t(lang, "tabFootball") : id === "nba" ? "NBA" : id === "euroleague" ? "EuroLeague" : id === "picks" ? t(lang, "tabPicks") : t(lang, "tabRefs")}
+                {id === "all"
+                  ? t(lang, "tabAll")
+                  : id === "live"
+                    ? (lang === "el" ? "Live Τώρα" : "Live Now")
+                    : id === "finished"
+                      ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
+                      : id === "football"
+                        ? t(lang, "tabFootball")
+                        : id === "nba"
+                          ? "NBA"
+                          : id === "euroleague"
+                            ? "EuroLeague"
+                            : id === "picks"
+                              ? t(lang, "tabPicks")
+                              : t(lang, "tabRefs")}
               </span>
             </button>
           ))}
