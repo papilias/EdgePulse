@@ -98,8 +98,8 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
         </div>
         {item.marketOdds && (item.marketOdds.homeOdd || item.marketOdds.awayOdd) && (
           <div className="pick-meta" style={{ marginTop: 3, gap: 6, flexWrap: "wrap" }}>
-            <span title={`Market odds (${item.marketOdds.bookmakerCount} books)`} style={{ color: "var(--text-secondary)" }}>
-              Mkt: {item.marketOdds.homeOdd?.toFixed(2) ?? "—"}
+            <span title={`${lang === "el" ? "Καλύτερες αποδόσεις αγοράς" : "Best market odds"} (${item.marketOdds.bookmakerCount} bookmakers)`} style={{ color: "var(--text-secondary)" }}>
+              {lang === "el" ? "Αγορά" : "Market"}: {item.marketOdds.homeOdd?.toFixed(2) ?? "—"}
               {isFb && item.marketOdds.drawOdd ? ` / ${item.marketOdds.drawOdd.toFixed(2)}` : ""}
               {` / ${item.marketOdds.awayOdd?.toFixed(2) ?? "—"}`}
             </span>

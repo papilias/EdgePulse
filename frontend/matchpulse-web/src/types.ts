@@ -1,6 +1,6 @@
 export type Lang = "el" | "en";
 export type Sport = "football" | "nba" | "euroleague";
-export type TabId = "all" | "live" | "football" | "nba" | "euroleague" | "women" | "picks" | "referees" | "finished";
+export type TabId = "all" | "live" | "value" | "football" | "nba" | "euroleague" | "women" | "picks" | "referees" | "finished";
 
 export interface ScoreDto {
   home: number;

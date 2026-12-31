@@ -86,13 +86,14 @@ export default function App() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = items.filter(({ match: m, prediction: p }) => {
+    const list = items.filter(({ match: m, prediction: p, marketOdds }) => {
       const w = isWomens(m);
+      if (tab === "value" && !(marketOdds && (marketOdds.bestValuePct ?? -999) > 0)) return false;
       if (tab === "women" && !w) return false;
       if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks") && w) return false;
       if (tab === "live" && m.status !== "live") return false;
       if (tab === "finished" && m.status !== "finished") return false;
-      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks" || tab === "women") && status !== "finished" && m.status === "finished") return false;
+      if ((tab === "all" || tab === "football" || tab === "nba" || tab === "euroleague" || tab === "picks" || tab === "women" || tab === "value") && status !== "finished" && m.status === "finished") return false;
       if (tab === "football" && m.sport !== "football") return false;
       if (tab === "nba" && m.sport !== "nba") return false;
       if (tab === "euroleague" && m.sport !== "euroleague") return false;
@@ -105,6 +106,7 @@ export default function App() {
     });
 
     return [...list].sort((a, b) => {
+      if (tab === "value") return (b.marketOdds?.bestValuePct ?? -999) - (a.marketOdds?.bestValuePct ?? -999);
       if (sort === "confidence") return b.prediction.bestPick.confidence - a.prediction.bestPick.confidence;
       if (sort === "referee") return b.match.referee.strictness - a.match.referee.strictness;
       if (sort === "expected") return b.prediction.expectedTotal - a.prediction.expectedTotal;
@@ -246,17 +248,19 @@ export default function App() {
         </section>
 
         <section className="nav-tabs">
-          {(["all", "live", "football", "nba", "euroleague", "women", "picks", "referees", "finished"] as TabId[]).map((id) => (
+          {(["all", "live", "value", "football", "nba", "euroleague", "women", "picks", "referees", "finished"] as TabId[]).map((id) => (
             <button key={id} className={`nav-tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
               <span>
                 {id === "all"
                   ? t(lang, "tabAll")
                   : id === "live"
                     ? (lang === "el" ? "Live Τώρα" : "Live Now")
-                    : id === "women"
-                      ? (lang === "el" ? "Γυναίκες" : "Women")
-                      : id === "finished"
-                        ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
+                    : id === "value"
+                      ? (lang === "el" ? "Value Bets (+EV)" : "Value Bets (+EV)")
+                      : id === "women"
+                        ? (lang === "el" ? "Γυναίκες" : "Women")
+                        : id === "finished"
+                          ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
                       : id === "football"
                         ? t(lang, "tabFootball")
                         : id === "nba"
