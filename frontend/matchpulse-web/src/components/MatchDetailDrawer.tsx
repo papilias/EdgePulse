@@ -211,6 +211,11 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
             </div>
             <div className="drawer-score-box">
               <div className="drawer-score">{m.score ? `${m.score.home} - ${m.score.away}` : m.time}</div>
+              {m.status === "live" && (
+                <div style={{ fontSize: 11, fontWeight: 700, color: "#f87171", marginTop: 2 }}>
+                  ● LIVE{m.minute && m.minute !== "LIVE" ? ` ${m.minute}` : ""}
+                </div>
+              )}
               <div style={{ fontSize: 10.5, color: "var(--text-muted)", fontFamily: "var(--mono)" }}>{fmtDate(m.date)}</div>
             </div>
             <div className="drawer-team away">
