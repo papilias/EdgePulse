@@ -60,6 +60,76 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
   const [simLoading, setSimLoading] = useState(false);
   const [center, setCenter] = useState<MatchCenterDto | null>(null);
   const [centerLoading, setCenterLoading] = useState(false);
+  const [mcResult, setMcResult] = useState<{
+    runs: number;
+    homePct: number;
+    drawPct: number;
+    awayPct: number;
+    over25Pct: number;
+    bttsPct: number;
+    avgScore: string;
+    topScores: { score: string; pct: number }[];
+  } | null>(null);
+
+  function samplePoisson(lambda: number): number {
+    const L = Math.exp(-Math.max(0.05, lambda));
+    let k = 0;
+    let p = 1;
+    do {
+      k++;
+      p *= Math.random();
+    } while (p > L && k < 15);
+    return k - 1;
+  }
+
+  function sampleNormal(mean: number, std: number): number {
+    const u1 = Math.max(1e-7, Math.random());
+    const u2 = Math.random();
+    const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    return mean + z * std;
+  }
+
+  function runMonteCarlo() {
+    const runs = 10000;
+    let hw = 0, dr = 0, aw = 0, o25 = 0, btts = 0, hSum = 0, aSum = 0;
+    const scoreMap = new Map<string, number>();
+
+    for (let i = 0; i < runs; i++) {
+      const hs = isFb
+        ? samplePoisson(pred.expectedHome)
+        : Math.max(40, Math.round(sampleNormal(pred.expectedHome, m.sport === "nba" ? 11 : 8.5)));
+      const as = isFb
+        ? samplePoisson(pred.expectedAway)
+        : Math.max(40, Math.round(sampleNormal(pred.expectedAway, m.sport === "nba" ? 11 : 8.5)));
+      hSum += hs;
+      aSum += as;
+      if (hs > as) hw++;
+      else if (hs === as) dr++;
+      else aw++;
+      if (isFb) {
+        if (hs + as >= 3) o25++;
+        if (hs > 0 && as > 0) btts++;
+        const key = `${hs}-${as}`;
+        scoreMap.set(key, (scoreMap.get(key) ?? 0) + 1);
+      }
+    }
+
+    const topScores = [...scoreMap.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([score, cnt]) => ({ score, pct: Math.round((cnt / runs) * 1000) / 10 }));
+
+    setMcResult({
+      runs,
+      homePct: Math.round((hw / runs) * 1000) / 10,
+      drawPct: Math.round((dr / runs) * 1000) / 10,
+      awayPct: Math.round((aw / runs) * 1000) / 10,
+      over25Pct: Math.round((o25 / runs) * 1000) / 10,
+      bttsPct: Math.round((btts / runs) * 1000) / 10,
+      avgScore: `${(hSum / runs).toFixed(isFb ? 2 : 1)} - ${(aSum / runs).toFixed(isFb ? 2 : 1)}`,
+      topScores
+    });
+  }
 
   useEffect(() => {
     setTab(initialTab);
@@ -68,6 +138,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
     setHomeAdv(112);
     setRefW(100);
     setCenter(null);
+    setMcResult(null);
   }, [item, initialTab]);
 
   useEffect(() => {
@@ -257,6 +328,38 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
               </div>
 
               <div className="panel">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h4 className="panel-title" style={{ margin: 0 }}>
+                    <span>{lang === "el" ? "Monte Carlo Προσομοίωση Αγώνα (10.000 runs)" : "Monte Carlo Match Simulator (10,000 runs)"}</span>
+                  </h4>
+                  <button className="primary-btn btn-sm" onClick={runMonteCarlo}>
+                    {lang === "el" ? "Τρέξε Προσομοίωση" : "Run Simulation"}
+                  </button>
+                </div>
+                {mcResult && (
+                  <div style={{ marginTop: 12 }}>
+                    <div className="mini-stats-grid">
+                      <div className="mini-stat"><div className="mini-stat-label">{m.home.shortName} Win</div><div className="mini-stat-val" style={{ color: "var(--primary-glow)" }}>{mcResult.homePct}%</div></div>
+                      {isFb && <div className="mini-stat"><div className="mini-stat-label">Draw</div><div className="mini-stat-val">{mcResult.drawPct}%</div></div>}
+                      <div className="mini-stat"><div className="mini-stat-label">{m.away.shortName} Win</div><div className="mini-stat-val">{mcResult.awayPct}%</div></div>
+                      <div className="mini-stat"><div className="mini-stat-label">Avg Score</div><div className="mini-stat-val">{mcResult.avgScore}</div></div>
+                      {isFb && <div className="mini-stat"><div className="mini-stat-label">Over 2.5</div><div className="mini-stat-val">{mcResult.over25Pct}%</div></div>}
+                      {isFb && <div className="mini-stat"><div className="mini-stat-label">BTTS</div><div className="mini-stat-val">{mcResult.bttsPct}%</div></div>}
+                    </div>
+                    {isFb && mcResult.topScores.length > 0 && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                        {mcResult.topScores.map((s) => (
+                          <span key={s.score} className="card-chip" style={{ padding: "4px 8px" }}>
+                            <strong>{s.score}</strong> ({s.pct}%)
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="panel">
                 <h4 className="panel-title"><span>{isFb ? "1X2 Fair Probabilities" : "Moneyline Fair Probabilities"}</span></h4>
                 <div className="prob-labels" style={{ marginBottom: 6, fontSize: 12.5 }}>
                   <span>1 • <strong>{hPct}%</strong> (@{pred.fairOdds.home.toFixed(2)})</span>
@@ -424,55 +527,88 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
 
           {tab === "referee" && (
             <>
-              <div className="two-col">
-                <div className="panel" style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
-                  <h4 className="panel-title" style={{ width: "100%" }}><span>{r.name}</span><span className="panel-sub">{r.gamesOfficiated} games</span></h4>
-                  <StrictnessGauge score={r.strictness} label={sLabel} />
-                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 6 }}>{r.country}</div>
-                </div>
-                <div className="panel">
-                  <h4 className="panel-title">Referee Averages</h4>
-                  <div className="mini-stats-grid">
-                    {isFb ? (
-                      <>
-                        <div className="mini-stat"><div className="mini-stat-label">YC/G</div><div className="mini-stat-val" style={{ color: "#facc15" }}>{r.yellowPerGame}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">RC/G</div><div className="mini-stat-val" style={{ color: "#ef4444" }}>{r.redPerGame}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">Fouls/G</div><div className="mini-stat-val">{r.foulsPerGame}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">Pen/G</div><div className="mini-stat-val">{r.penaltiesPerGame}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">O2.5%</div><div className="mini-stat-val">{r.over25Pct}%</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">BTTS%</div><div className="mini-stat-val">{r.bttsPct}%</div></div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="mini-stat"><div className="mini-stat-label">Fouls/G</div><div className="mini-stat-val">{r.foulsPerGame}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">FTs/G</div><div className="mini-stat-val">{r.ftPerGame}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">Tech/G</div><div className="mini-stat-val">{r.techPerGame}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">Pts Impact</div><div className="mini-stat-val">{r.totalPointsImpact >= 0 ? "+" : ""}{r.totalPointsImpact}</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">Home Win%</div><div className="mini-stat-val">{r.homeWinPct}%</div></div>
-                        <div className="mini-stat"><div className="mini-stat-label">Over%</div><div className="mini-stat-val">{r.overPct}%</div></div>
-                      </>
-                    )}
+              {r.isEstimated || /\btba\b/i.test(r.name) ? (
+                <>
+                  <div className="callout callout-info">
+                    <strong>{lang === "el" ? "Δεν έχει ανακοινωθεί διαιτητής" : "Referee not announced"}:</strong>{" "}
+                    {lang === "el"
+                      ? `Παρακάτω εμφανίζονται ενδεικτικά μόνο οι μέσοι όροι της κατηγορίας (${m.league} • ${m.country}) — όχι ατομικά στατιστικά διαιτητή.`
+                      : `Showing league baseline averages (${m.league} • ${m.country}) only — not individual referee statistics.`}
                   </div>
-                </div>
-              </div>
-              <div className="panel">
-                <h4 className="panel-title">Recent Officiated Matches</h4>
-                <table className="data-table">
-                  <thead>
-                    <tr><th>Date</th><th>Fixture</th><th>Score</th>{isFb ? <><th>YC</th><th>RC</th><th>Fouls</th></> : <><th>Fouls</th><th>FTs</th><th>Total</th></>}</tr>
-                  </thead>
-                  <tbody>
-                    {r.recentGames.map((g, i) => (
-                      <tr key={i}>
-                        <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{fmtDate(g.date)}</td>
-                        <td>{g.fixture}</td>
-                        <td><strong>{g.score}</strong></td>
-                        {isFb ? <><td>{g.yellows}</td><td>{g.reds}</td><td>{g.fouls}</td></> : <><td>{g.fouls}</td><td>{g.fts}</td><td>{g.totalPts}</td></>}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  <div className="panel">
+                    <h4 className="panel-title">{lang === "el" ? `Μέσοι Όροι Πρωταθλήματος (${m.league})` : `League Averages (${m.league})`}</h4>
+                    <div className="mini-stats-grid">
+                      {isFb ? (
+                        <>
+                          <div className="mini-stat"><div className="mini-stat-label">Μ.Ο. Κίτρινες</div><div className="mini-stat-val" style={{ color: "#facc15" }}>{r.leagueAvgYellow}</div></div>
+                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.home.shortName})</div><div className="mini-stat-val">{m.home.yellowAvg} YC</div></div>
+                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.away.shortName})</div><div className="mini-stat-val">{m.away.yellowAvg} YC</div></div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="mini-stat"><div className="mini-stat-label">Μ.Ο. Φάουλ</div><div className="mini-stat-val">{r.leagueAvgFouls}</div></div>
+                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.home.shortName})</div><div className="mini-stat-val">{m.home.foulsAvg} F</div></div>
+                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.away.shortName})</div><div className="mini-stat-val">{m.away.foulsAvg} F</div></div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="two-col">
+                    <div className="panel" style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
+                      <h4 className="panel-title" style={{ width: "100%" }}><span>{r.name}</span><span className="panel-sub">{r.gamesOfficiated} games</span></h4>
+                      <StrictnessGauge score={r.strictness} label={sLabel} />
+                      <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 6 }}>{r.country}</div>
+                    </div>
+                    <div className="panel">
+                      <h4 className="panel-title">Referee Averages</h4>
+                      <div className="mini-stats-grid">
+                        {isFb ? (
+                          <>
+                            <div className="mini-stat"><div className="mini-stat-label">YC/G</div><div className="mini-stat-val" style={{ color: "#facc15" }}>{r.yellowPerGame}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">RC/G</div><div className="mini-stat-val" style={{ color: "#ef4444" }}>{r.redPerGame}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">Fouls/G</div><div className="mini-stat-val">{r.foulsPerGame}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">Pen/G</div><div className="mini-stat-val">{r.penaltiesPerGame}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">O2.5%</div><div className="mini-stat-val">{r.over25Pct}%</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">BTTS%</div><div className="mini-stat-val">{r.bttsPct}%</div></div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="mini-stat"><div className="mini-stat-label">Fouls/G</div><div className="mini-stat-val">{r.foulsPerGame}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">FTs/G</div><div className="mini-stat-val">{r.ftPerGame}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">Tech/G</div><div className="mini-stat-val">{r.techPerGame}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">Pts Impact</div><div className="mini-stat-val">{r.totalPointsImpact >= 0 ? "+" : ""}{r.totalPointsImpact}</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">Home Win%</div><div className="mini-stat-val">{r.homeWinPct}%</div></div>
+                            <div className="mini-stat"><div className="mini-stat-label">Over%</div><div className="mini-stat-val">{r.overPct}%</div></div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  {r.recentGames.length > 0 && (
+                    <div className="panel">
+                      <h4 className="panel-title">Recent Officiated Matches</h4>
+                      <table className="data-table">
+                        <thead>
+                          <tr><th>Date</th><th>Fixture</th><th>Score</th>{isFb ? <><th>YC</th><th>RC</th><th>Fouls</th></> : <><th>Fouls</th><th>FTs</th><th>Total</th></>}</tr>
+                        </thead>
+                        <tbody>
+                          {r.recentGames.map((g, i) => (
+                            <tr key={i}>
+                              <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{fmtDate(g.date)}</td>
+                              <td>{g.fixture}</td>
+                              <td><strong>{g.score}</strong></td>
+                              {isFb ? <><td>{g.yellows}</td><td>{g.reds}</td><td>{g.fouls}</td></> : <><td>{g.fouls}</td><td>{g.fts}</td><td>{g.totalPts}</td></>}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              )}
             </>
           )}
 

@@ -65,6 +65,15 @@ export default function App() {
     void loadData(date, true, lang, settings);
   }, [date, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Auto-refresh every 60s ONLY when viewing the "Live Now" tab
+  useEffect(() => {
+    if (tab !== "live") return;
+    const id = window.setInterval(() => {
+      void loadData(date, true, lang, settings);
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [tab, date, lang, settings, loadData]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -317,7 +326,7 @@ export default function App() {
                       : id === "women"
                         ? (lang === "el" ? "Γυναίκες" : "Women")
                         : id === "simulator"
-                          ? (lang === "el" ? "Simulator & Hit-Rate" : "Simulator & Hit-Rate")
+                          ? (lang === "el" ? "Hit-Rate" : "Hit-Rate")
                           : id === "finished"
                             ? (lang === "el" ? "Ολοκληρωμένα" : "Finished")
                       : id === "football"
