@@ -361,6 +361,32 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                 <strong>{t(lang, "bestPick")}:</strong> {pred.bestPick.label} ({pred.bestPick.confidence}%, @{pred.bestPick.fairOdd.toFixed(2)}) — {pred.bestPick.reason}
               </div>
 
+              {(() => {
+                let funPick: { label: string; odd: number; prob: number } | null = null;
+                if (isFb) {
+                  const hasReal = (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || Boolean(item.marketOdds);
+                  if (hasReal) {
+                    if (pred.over35 >= 0.3 && pred.over35 <= 0.48) funPick = { label: "Over 3.5 Goals", odd: Math.round((1 / pred.over35) * 100) / 100, prob: Math.round(pred.over35 * 100) };
+                    else {
+                      const ts = pred.topScores?.find((s) => s.score !== "1-1") ?? pred.topScores?.[0];
+                      if (ts && ts.p >= 0.08 && ts.p <= 0.22) funPick = { label: lang === "el" ? `Ακριβές Σκορ ${ts.score}` : `Exact Score ${ts.score}`, odd: Math.round((1 / ts.p) * 100) / 100, prob: Math.round(ts.p * 100) };
+                    }
+                  }
+                } else {
+                  const dogHome = pred.homeProb < pred.awayProb;
+                  const dp = dogHome ? pred.homeProb : pred.awayProb;
+                  if (dp >= 0.25 && dp <= 0.45) {
+                    funPick = { label: lang === "el" ? `Έκπληξη: ${dogHome ? m.home.name : m.away.name}` : `Upset: ${dogHome ? m.home.name : m.away.name}`, odd: Math.round((1 / dp) * 100) / 100, prob: Math.round(dp * 100) };
+                  }
+                }
+                return funPick ? (
+                  <div className="callout" style={{ borderColor: "rgba(251,191,36,0.4)", background: "rgba(251,191,36,0.08)" }}>
+                    <strong style={{ color: "#fbbf24" }}>🎲 Fun Bet ({lang === "el" ? "Ρίσκο — εκτός Hit-Rate" : "Risk — excluded from Hit-Rate"}):</strong>{" "}
+                    {funPick.label} ({funPick.prob}%, @{funPick.odd.toFixed(2)})
+                  </div>
+                ) : null;
+              })()}
+
               <div className="panel">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <h4 className="panel-title" style={{ margin: 0 }}>
@@ -579,26 +605,39 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                 </div>
               </div>
               <div className="two-col">
-                {[m.home, m.away].map((team) => (
-                  <div key={team.name} className="panel" style={{ padding: 12 }}>
-                    <h4 className="panel-title">{team.name} — Last 5</h4>
-                    <table className="data-table">
-                      <thead>
-                        <tr><th>Date</th><th>Opp</th><th>Score</th>{isFb ? <><th>xG</th><th>Sh</th><th>Cor</th></> : <><th>REB</th><th>AST</th><th>FG%</th></>}</tr>
-                      </thead>
-                      <tbody>
-                        {(team.last5 ?? []).map((g, i) => (
-                          <tr key={i}>
-                            <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{fmtDate(g.date)}</td>
-                            <td>{g.venue} {g.opponent}</td>
-                            <td><strong>{g.score}</strong></td>
-                            {isFb ? <><td>{g.xg}</td><td>{g.shots}</td><td>{g.corners}</td></> : <><td>{g.reb}</td><td>{g.ast}</td><td>{g.fgPct}%</td></>}
+                {[m.home, m.away].map((team) => {
+                  const l5 = team.last5 ?? [];
+                  const hasAdv = isFb ? l5.some((g) => g.xg !== undefined || g.shots !== undefined) : l5.some((g) => g.reb !== undefined || g.fgPct !== undefined);
+                  return (
+                    <div key={team.name} className="panel" style={{ padding: 12 }}>
+                      <h4 className="panel-title">{team.name} — Last 5</h4>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Date</th>
+                            <th>Opp</th>
+                            <th>Res</th>
+                            <th>Score</th>
+                            {hasAdv && (isFb ? <><th>xG</th><th>Sh</th><th>Cor</th></> : <><th>REB</th><th>AST</th><th>FG%</th></>)}
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ))}
+                        </thead>
+                        <tbody>
+                          {l5.map((g, i) => (
+                            <tr key={i}>
+                              <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)", whiteSpace: "nowrap" }}>{fmtDate(g.date)}</td>
+                              <td><span style={{ opacity: 0.65 }}>{g.venue}</span> {g.opponent}</td>
+                              <td><span className={`form-dot f-${g.result.toLowerCase()}`}>{g.result}</span></td>
+                              <td style={{ whiteSpace: "nowrap", fontFamily: "var(--mono)" }}><strong>{g.score}</strong></td>
+                              {hasAdv && (isFb
+                                ? <><td>{g.xg ?? "—"}</td><td>{g.shots ?? "—"}</td><td>{g.corners ?? "—"}</td></>
+                                : <><td>{g.reb ?? "—"}</td><td>{g.ast ?? "—"}</td><td>{g.fgPct !== undefined ? `${g.fgPct}%` : "—"}</td></>)}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
               </div>
             </>
           )}
