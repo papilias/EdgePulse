@@ -165,9 +165,14 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-left">
           <div className="brand">
-            <div className="brand-mark">MP</div>
+            <img
+              src="/favicon.webp"
+              alt="EdgePulse"
+              className="brand-mark"
+              style={{ objectFit: "cover", background: "transparent", padding: 0 }}
+            />
             <div className="brand-text">
-              <span className="brand-name">MatchPulse <span className="brand-accent">Global</span></span>
+              <span className="brand-name">Edge<span className="brand-accent">Pulse</span></span>
               <span className="brand-sub">{t(lang, "brandSub")}</span>
             </div>
           </div>
