@@ -163,7 +163,7 @@ export default function App() {
       if (sort === "expected") return b.prediction.expectedTotal - a.prediction.expectedTotal;
       return a.match.time.localeCompare(b.match.time);
     });
-  }, [items, tab, search, country, league, status, market, sort]);
+  }, [items, tab, search, country, league, status, market, sort, favOnly, favLeagues]);
 
   const groups = useMemo(() => {
     const map = new Map<string, MatchWithPredictionDto[]>();
