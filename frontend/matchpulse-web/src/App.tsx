@@ -145,7 +145,36 @@ export default function App() {
       arr.push(x);
       map.set(k, arr);
     });
-    return [...map.entries()];
+
+    const leagueRank = (m: MatchWithPredictionDto["match"]) => {
+      if (m.sport === "euroleague") return 900;
+      if (m.sport === "nba") return 910;
+      const n = `${m.league} ${m.country}`.toLowerCase();
+      if (n.includes("champions league")) return 1;
+      if (n.includes("premier league") && n.includes("england")) return 2;
+      if (n.includes("la liga") && !n.includes("la liga 2")) return 3;
+      if (n.includes("serie a") && n.includes("italy")) return 4;
+      if (n.includes("bundesliga") && n.includes("germany") && !n.includes("2.")) return 5;
+      if (n.includes("ligue 1") && n.includes("france")) return 6;
+      if (n.includes("super league") && n.includes("greece")) return 7;
+      if (n.includes("europa league")) return 8;
+      if (n.includes("conference league")) return 9;
+      if (n.includes("eredivisie")) return 10;
+      if (n.includes("primeira liga") || n.includes("taça de portugal") || n.includes("taca de portugal")) return 11;
+      if (n.includes("süper lig") || n.includes("super lig")) return 12;
+      if (n.includes("saudi")) return 15;
+      if (n.includes("premiership") && n.includes("scotland")) return 16;
+      if (n.includes("pro league") && n.includes("belgium")) return 17;
+      if (n.includes("mls") || n.includes("brasileirão") || n.includes("liga profesional")) return 20;
+      return 100;
+    };
+
+    return [...map.entries()].sort((a, b) => {
+      const ra = leagueRank(a[1][0].match);
+      const rb = leagueRank(b[1][0].match);
+      if (ra !== rb) return ra - rb;
+      return a[1][0].match.league.localeCompare(b[1][0].match.league);
+    });
   }, [filtered]);
 
   const activeItem = useMemo(() => items.find((x) => x.match.id === activeId) ?? null, [items, activeId]);

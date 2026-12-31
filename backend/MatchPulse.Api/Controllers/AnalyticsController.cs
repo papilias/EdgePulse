@@ -176,10 +176,17 @@ public sealed partial class AnalyticsController(
             ParseSide(sArr[0], hStats, order);
             ParseSide(sArr[1], aStats, null);
 
+            var anyNonZero = false;
             foreach (var key in order)
             {
-                teamStats.Add(new StatLineDto(key, hStats.GetValueOrDefault(key, "0"), aStats.GetValueOrDefault(key, "0")));
+                var hv = hStats.GetValueOrDefault(key, "—");
+                var av = aStats.GetValueOrDefault(key, "—");
+                if ((hv != "—" && hv != "0" && hv != "0%") || (av != "—" && av != "0" && av != "0%"))
+                    anyNonZero = true;
+                teamStats.Add(new StatLineDto(key, hv, av));
             }
+            if (!anyNonZero)
+                teamStats.Clear();
         }
 
         var injuries = new List<InjuryDto>();
@@ -221,7 +228,14 @@ public sealed partial class AnalyticsController(
             players = temp.OrderByDescending(x => x.Rating).Take(14).Select(x => x.Dto).ToList();
         }
 
-        return new MatchCenterDto(matchId, "football", "API-Football v3 (Real Boxscore & Injuries)", teamStats, players, injuries);
+        return new MatchCenterDto(
+            matchId,
+            "football",
+            teamStats.Count > 0 ? "API-Football v3 (Real Boxscore & Injuries)" : "No live statistics feed for this fixture yet",
+            teamStats,
+            players,
+            injuries
+        );
     }
 
     private async Task<MatchCenterDto> FetchEspnNbaCenterAsync(string matchId, CancellationToken ct)
