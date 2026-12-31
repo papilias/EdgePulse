@@ -18,8 +18,22 @@ function buildFunPick(entry: MatchWithPredictionDto, isEl: boolean): FunPick | n
   const isFb = m.sport === "football";
 
   if (isFb) {
-    // Prefer exact top score (classic fun bet) or high-odds Over 3.5 / Underdog
-    const ts = p.topScores?.[0];
+    // Only generate Fun Bets for football matches that actually have real Last-5 stats or real market odds
+    const hasRealData = (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || Boolean(entry.marketOdds);
+    if (!hasRealData) return null;
+
+    // Prefer high-odds Over 3.5 / BTTS / Exact Score variation based on xG
+    const ts = p.topScores?.find((s) => s.score !== "1-1") ?? p.topScores?.[0];
+    if (p.over35 >= 0.30 && p.over35 <= 0.48) {
+      const fairOdd = Math.round((1 / p.over35) * 100) / 100;
+      const won = m.status === "finished" && m.score ? m.score.home + m.score.away >= 4 : null;
+      return {
+        id: m.id, matchup: `${m.home.name} vs ${m.away.name}`, league: m.league, flag: m.flag,
+        pick: "Over 3.5 Goals", prob: Math.round(p.over35 * 1000) / 10, fairOdd,
+        reason: isEl ? `Ρίσκο υψηλού ρυθμού (xG ${p.expectedTotal})` : `High-tempo risk pick (xG ${p.expectedTotal})`,
+        won
+      };
+    }
     if (ts && ts.p >= 0.08 && ts.p <= 0.22) {
       const fairOdd = Math.round((1 / ts.p) * 100) / 100;
       const won = m.status === "finished" && m.score ? `${m.score.home}-${m.score.away}` === ts.score : null;
@@ -27,17 +41,7 @@ function buildFunPick(entry: MatchWithPredictionDto, isEl: boolean): FunPick | n
         id: m.id, matchup: `${m.home.name} vs ${m.away.name}`, league: m.league, flag: m.flag,
         pick: isEl ? `Ακριβές Σκορ ${ts.score}` : `Exact Score ${ts.score}`,
         prob: Math.round(ts.p * 1000) / 10, fairOdd,
-        reason: isEl ? "Πιθανότερο σκορ από το μοντέλο Poisson (Fun Bet υψηλής απόδοσης)" : "Most likely Poisson exact score (high-odds fun bet)",
-        won
-      };
-    }
-    if (p.over35 >= 0.28 && p.over35 <= 0.45) {
-      const fairOdd = Math.round((1 / p.over35) * 100) / 100;
-      const won = m.status === "finished" && m.score ? m.score.home + m.score.away >= 4 : null;
-      return {
-        id: m.id, matchup: `${m.home.name} vs ${m.away.name}`, league: m.league, flag: m.flag,
-        pick: "Over 3.5 Goals", prob: Math.round(p.over35 * 1000) / 10, fairOdd,
-        reason: isEl ? `Ρίσκο υψηλού ρυθμού (xG ${p.expectedTotal})` : `High-tempo risk pick (xG ${p.expectedTotal})`,
+        reason: isEl ? "Πιθανό ακριβές σκορ υψηλής απόδοσης (Fun Bet)" : "High-odds Poisson exact score (fun bet)",
         won
       };
     }
