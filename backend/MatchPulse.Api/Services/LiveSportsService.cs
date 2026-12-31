@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using MatchPulse.Api.Data;
 using MatchPulse.Api.Models;
+using Microsoft.EntityFrameworkCore;
 
 namespace MatchPulse.Api.Services;
 
@@ -9,8 +11,10 @@ public sealed partial class LiveSportsService(
     IHttpClientFactory httpFactory,
     SafeHttpGuard guard,
     IConfiguration config,
-    ILogger<LiveSportsService> logger)
+    ILogger<LiveSportsService> logger,
+    MatchPulseDbContext? db = null)
 {
+    private static readonly JsonSerializerOptions TeamJsonOpts = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     [LoggerMessage(Level = LogLevel.Warning, Message = "Blocked unsafe upstream URL: {Reason}")]
     private partial void LogBlockedUrl(string? reason);
 
@@ -496,12 +500,127 @@ public sealed partial class LiveSportsService(
             return [];
 
         var list = new List<MatchDto>();
+        var teamFetchesUsed = 0;
+        const int maxTeamFetchesPerSync = 6; // Protects API-Football free quota (100 req/day)
+
+        async Task<TeamStatsDto> ResolveRealFootballTeamAsync(int teamId, string teamName, string[] opps, DeterministicRng rng)
+        {
+            var cacheKey = $"fb-team-{teamId}";
+            if (db is not null && teamId > 0)
+            {
+                try
+                {
+                    var cachedRow = await db.TeamStatsCache.AsNoTracking().FirstOrDefaultAsync(x => x.Key == cacheKey, ct);
+                    if (cachedRow is not null && (DateTimeOffset.UtcNow - cachedRow.UpdatedAt).TotalHours < 24)
+                    {
+                        var dto = JsonSerializer.Deserialize<TeamStatsDto>(cachedRow.PayloadJson, TeamJsonOpts);
+                        if (dto is not null) return dto;
+                    }
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or Npgsql.NpgsqlException)
+                {
+                    LogProviderUnavailable("Neon TeamStatsCache read", ex.Message);
+                }
+            }
+
+            if (teamId > 0 && teamFetchesUsed < maxTeamFetchesPerSync)
+            {
+                teamFetchesUsed++;
+                using var tDoc = await FetchJsonAsync($"https://v3.football.api-sports.io/fixtures?team={teamId}&last=5&status=FT", headers, ct);
+                if (tDoc is not null && tDoc.RootElement.TryGetProperty("response", out var tResp) && tResp.ValueKind == JsonValueKind.Array && tResp.GetArrayLength() > 0)
+                {
+                    var last5 = new List<RecentGameDto>();
+                    var form = new List<string>();
+                    int gfSum = 0, gaSum = 0, pts = 0, over25 = 0, btts = 0, cs = 0;
+
+                    foreach (var rItem in tResp.EnumerateArray())
+                    {
+                        var rFix = rItem.GetProperty("fixture");
+                        var rTeams = rItem.GetProperty("teams");
+                        var rGoals = rItem.GetProperty("goals");
+                        var rHomeId = rTeams.GetProperty("home").GetProperty("id").GetInt32();
+                        var isHome = rHomeId == teamId;
+                        var oppName = (isHome ? rTeams.GetProperty("away") : rTeams.GetProperty("home")).GetProperty("name").GetString() ?? "Opponent";
+                        var hg = rGoals.TryGetProperty("home", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : 0;
+                        var ag = rGoals.TryGetProperty("away", out var aEl) && aEl.ValueKind == JsonValueKind.Number ? aEl.GetInt32() : 0;
+                        var gf = isHome ? hg : ag;
+                        var ga = isHome ? ag : hg;
+                        var res = gf > ga ? "W" : gf == ga ? "D" : "L";
+                        var rDate = rFix.TryGetProperty("date", out var rd) ? rd.GetString() ?? dateStr : dateStr;
+                        if (rDate.Length >= 10) rDate = rDate[..10];
+
+                        form.Add(res);
+                        pts += res == "W" ? 3 : res == "D" ? 1 : 0;
+                        gfSum += gf;
+                        gaSum += ga;
+                        if (gf + ga >= 3) over25++;
+                        if (gf > 0 && ga > 0) btts++;
+                        if (ga == 0) cs++;
+
+                        last5.Add(new RecentGameDto(
+                            Date: rDate, Opponent: oppName, Venue: isHome ? "H" : "A",
+                            Gf: gf, Ga: ga, Score: $"{gf}-{ga}", Result: res
+                        ));
+                    }
+
+                    var cnt = Math.Max(1, last5.Count);
+                    var ppg = Math.Round((double)pts / cnt, 2);
+                    var gfAvg = Math.Round((double)gfSum / cnt, 2);
+                    var gaAvg = Math.Round((double)gaSum / cnt, 2);
+                    var strength = Math.Clamp((int)Math.Round(66 + (ppg / 3.0) * 20 + (gfAvg - gaAvg) * 3.5), 55, 95);
+
+                    var built = new TeamStatsDto(
+                        Name: teamName, ShortName: DataCatalog.Abbr(teamName), Color: DataCatalog.GetColor(teamName),
+                        Strength: strength, Form: form, PointsPerGame: ppg,
+                        GoalsForAvg: gfAvg, GoalsAgainstAvg: gaAvg, XgForAvg: gfAvg, XgAgainstAvg: gaAvg,
+                        Over25Pct: (int)Math.Round((double)over25 / cnt * 100),
+                        BttsPct: (int)Math.Round((double)btts / cnt * 100),
+                        CleanSheetPct: (int)Math.Round((double)cs / cnt * 100),
+                        Last5: last5
+                    );
+
+                    if (db is not null)
+                    {
+                        try
+                        {
+                            var json = JsonSerializer.Serialize(built, TeamJsonOpts);
+                            var row = await db.TeamStatsCache.FirstOrDefaultAsync(x => x.Key == cacheKey, ct);
+                            if (row is null)
+                            {
+                                db.TeamStatsCache.Add(new TeamStatsCacheEntity
+                                {
+                                    Key = cacheKey, Sport = "football", TeamName = teamName,
+                                    Season = dateStr[..4], PayloadJson = json, UpdatedAt = DateTimeOffset.UtcNow
+                                });
+                            }
+                            else
+                            {
+                                row.PayloadJson = json;
+                                row.UpdatedAt = DateTimeOffset.UtcNow;
+                            }
+                            await db.SaveChangesAsync(ct);
+                        }
+                        catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Npgsql.NpgsqlException)
+                        {
+                            LogProviderUnavailable("Neon TeamStatsCache write", ex.Message);
+                        }
+                    }
+
+                    return built;
+                }
+            }
+
+            return DataCatalog.BuildFootballTeam(teamName, 74 + rng.NextInt(14), opps, dateStr, rng);
+        }
+
         foreach (var item in resp.EnumerateArray().Take(120))
         {
             var fix = item.GetProperty("fixture");
             var league = item.GetProperty("league");
             var teams = item.GetProperty("teams");
             var id = fix.GetProperty("id").GetInt32();
+            var homeId = teams.GetProperty("home").TryGetProperty("id", out var hid) && hid.ValueKind == JsonValueKind.Number ? hid.GetInt32() : 0;
+            var awayId = teams.GetProperty("away").TryGetProperty("id", out var aid) && aid.ValueKind == JsonValueKind.Number ? aid.GetInt32() : 0;
             var homeName = teams.GetProperty("home").GetProperty("name").GetString() ?? "Home";
             var awayName = teams.GetProperty("away").GetProperty("name").GetString() ?? "Away";
             var country = league.TryGetProperty("country", out var cEl) ? cEl.GetString() ?? "World" : "World";
@@ -540,8 +659,8 @@ public sealed partial class LiveSportsService(
                 Country: country, Flag: DataCatalog.GetFlag(country), Tier: "League",
                 Date: dateStr, Time: FormatTime(fix.TryGetProperty("date", out var fd) ? fd.GetString() : null),
                 Status: status, Minute: minute, Score: score, Venue: venueName,
-                Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),
-                Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng),
+                Home: await ResolveRealFootballTeamAsync(homeId, homeName, opps, rng),
+                Away: await ResolveRealFootballTeamAsync(awayId, awayName, opps, rng),
                 Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.5, dateStr, rng, isEstimated: string.IsNullOrEmpty(refName), statsEstimated: true),
                 H2h: DataCatalog.BuildH2h(homeName, awayName, "football", rng),
                 Origin: new OriginDto("LIVE", "API-Football v3 (Global)", "Modeled Last-5 splits", !string.IsNullOrEmpty(refName) ? "Referee name LIVE from API-Football" : "Referee TBA")
