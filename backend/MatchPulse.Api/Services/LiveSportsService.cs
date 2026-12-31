@@ -157,10 +157,17 @@ public sealed partial class LiveSportsService(
             var id = ev.TryGetProperty("id", out var idEl) ? idEl.GetString() ?? Guid.NewGuid().ToString("N") : Guid.NewGuid().ToString("N");
             var homeName = homeEl.TryGetProperty("team", out var ht) && ht.TryGetProperty("displayName", out var hn) ? hn.GetString() ?? "Home" : "Home";
             var awayName = awayEl.TryGetProperty("team", out var at) && at.TryGetProperty("displayName", out var an) ? an.GetString() ?? "Away" : "Away";
-            var slug = ev.TryGetProperty("season", out var sea) && sea.TryGetProperty("slug", out var sl) ? sl.GetString() ?? "intl" : "intl";
-            var lMeta = DataCatalog.ResolveLeague(slug);
+            var slug = ev.TryGetProperty("league", out var lgEl) && lgEl.TryGetProperty("slug", out var lsl) && !string.IsNullOrWhiteSpace(lsl.GetString())
+                ? lsl.GetString()!
+                : (comp.TryGetProperty("league", out var clg) && clg.TryGetProperty("slug", out var clsl) && !string.IsNullOrWhiteSpace(clsl.GetString())
+                    ? clsl.GetString()!
+                    : (ev.TryGetProperty("season", out var sea) && sea.TryGetProperty("slug", out var sl) ? sl.GetString() ?? "intl" : "intl"));
+            var lNameFallback = ev.TryGetProperty("league", out var lgEl2) && lgEl2.TryGetProperty("name", out var lnm) ? lnm.GetString() : null;
+            var lMeta = DataCatalog.ResolveLeague(slug, lNameFallback);
             var stState = ev.TryGetProperty("status", out var st) && st.TryGetProperty("type", out var tp) && tp.TryGetProperty("state", out var ste) ? ste.GetString() : "pre";
+            var stClock = ev.TryGetProperty("status", out var st2) && st2.TryGetProperty("displayClock", out var dck) ? dck.GetString() : null;
             var status = stState == "in" ? "live" : stState == "post" ? "finished" : "upcoming";
+            var venueName = comp.TryGetProperty("venue", out var vObj) && vObj.TryGetProperty("fullName", out var vfn) && !string.IsNullOrWhiteSpace(vfn.GetString()) ? vfn.GetString()! : $"{homeName} Stadium";
 
             var rng = new DeterministicRng($"espn-fb-{id}");
             var opps = new[] { homeName, awayName };
@@ -184,8 +191,8 @@ public sealed partial class LiveSportsService(
                 Id: $"espn-fb-{id}", Sport: "football", League: lMeta.Name, LeagueSlug: lMeta.Slug,
                 Country: lMeta.Country, Flag: lMeta.Flag, Tier: lMeta.Tier,
                 Date: dateStr, Time: FormatTime(ev.TryGetProperty("date", out var dEl) ? dEl.GetString() : null),
-                Status: status, Minute: status == "live" ? "LIVE" : null, Score: score,
-                Venue: $"{homeName} Stadium",
+                Status: status, Minute: status == "live" ? (string.IsNullOrWhiteSpace(stClock) ? "LIVE" : stClock) : null, Score: score,
+                Venue: venueName,
                 Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),
                 Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng),
                 Referee: DataCatalog.BuildFootballRef(refName ?? "TBA (Model Ref Estimate)", lMeta.Country, 4.4, dateStr, rng, isEstimated: refName is null, statsEstimated: true),
