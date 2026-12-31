@@ -438,6 +438,30 @@ public sealed partial class LiveSportsService(
             var awayName = teams.GetProperty("away").GetProperty("name").GetString() ?? "Away";
             var country = league.TryGetProperty("country", out var cEl) ? cEl.GetString() ?? "World" : "World";
             var refName = fix.TryGetProperty("referee", out var rEl) && rEl.ValueKind == JsonValueKind.String ? rEl.GetString() : null;
+            var venueName = fix.TryGetProperty("venue", out var vObj) && vObj.ValueKind == JsonValueKind.Object && vObj.TryGetProperty("name", out var vn) && !string.IsNullOrWhiteSpace(vn.GetString())
+                ? vn.GetString()!
+                : $"{homeName} Stadium";
+            var stShort = fix.TryGetProperty("status", out var stObj) && stObj.TryGetProperty("short", out var ss) ? ss.GetString() ?? "NS" : "NS";
+            var status = stShort is "FT" or "AET" or "PEN" or "AWD" or "WO"
+                ? "finished"
+                : stShort is "1H" or "2H" or "HT" or "ET" or "BT" or "P" or "LIVE" or "INT"
+                    ? "live"
+                    : "upcoming";
+            string? minute = null;
+            if (status == "live")
+            {
+                if (stShort == "HT") minute = "HT";
+                else if (fix.TryGetProperty("status", out var stObj2) && stObj2.TryGetProperty("elapsed", out var elEl) && elEl.ValueKind == JsonValueKind.Number)
+                    minute = $"{elEl.GetInt32()}'";
+                else minute = "LIVE";
+            }
+            ScoreDto? score = null;
+            if (status != "upcoming" && item.TryGetProperty("goals", out var goals))
+            {
+                var hg = goals.TryGetProperty("home", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : 0;
+                var ag = goals.TryGetProperty("away", out var aEl) && aEl.ValueKind == JsonValueKind.Number ? aEl.GetInt32() : 0;
+                score = new ScoreDto(hg, ag);
+            }
             var rng = new DeterministicRng($"apifb-{id}");
             var opps = new[] { homeName, awayName };
 
@@ -447,7 +471,7 @@ public sealed partial class LiveSportsService(
                 LeagueSlug: $"apifb.{league.GetProperty("id").GetInt32()}",
                 Country: country, Flag: DataCatalog.GetFlag(country), Tier: "League",
                 Date: dateStr, Time: FormatTime(fix.TryGetProperty("date", out var fd) ? fd.GetString() : null),
-                Status: "upcoming", Minute: null, Score: null, Venue: $"{homeName} Stadium",
+                Status: status, Minute: minute, Score: score, Venue: venueName,
                 Home: DataCatalog.BuildFootballTeam(homeName, 74 + rng.NextInt(14), opps, dateStr, rng),
                 Away: DataCatalog.BuildFootballTeam(awayName, 73 + rng.NextInt(14), opps, dateStr, rng),
                 Referee: DataCatalog.BuildFootballRef(refName ?? "Referee TBA", country, 4.5, dateStr, rng, isEstimated: string.IsNullOrEmpty(refName), statsEstimated: true),
