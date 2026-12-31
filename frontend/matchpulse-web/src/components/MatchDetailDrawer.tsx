@@ -6,6 +6,40 @@ import { CompBar, RadarChart, ScoreHeatmap, StrictnessGauge } from "./Charts";
 
 type DrawerTab = "predictions" | "live" | "stats" | "referee" | "h2h";
 
+function fmtDate(iso: string): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+function buildInPlayTip(stats: { label: string; home: string; away: string }[], homeName: string, awayName: string, isEl: boolean): string | null {
+  if (stats.length === 0) return null;
+  const num = (v: string) => parseFloat(v.replace("%", "")) || 0;
+  const find = (re: RegExp) => stats.find((s) => re.test(s.label));
+  const shots = find(/total shots/i);
+  const sot = find(/shots on goal/i);
+  const corners = find(/corner/i);
+  const cards = find(/yellow/i);
+
+  const tips: string[] = [];
+  if (sot) {
+    const h = num(sot.home), a = num(sot.away);
+    if (h >= a + 2) tips.push(isEl ? `Πίεση ${homeName} (${h}-${a} τελικές στην εστία) → κοίτα Επόμενο Γκολ / Over 0.5 ${homeName}` : `${homeName} pressure (${h}-${a} SoT) → consider Next Goal ${homeName}`);
+    else if (a >= h + 2) tips.push(isEl ? `Πίεση ${awayName} (${a}-${h} τελικές στην εστία) → κοίτα Επόμενο Γκολ / Over 0.5 ${awayName}` : `${awayName} pressure (${a}-${h} SoT) → consider Next Goal ${awayName}`);
+  } else if (shots) {
+    const h = num(shots.home), a = num(shots.away);
+    if (h + a >= 10) tips.push(isEl ? `Ανοιχτός ρυθμός (${h + a} σουτ) → Over Γκολ / BTTS` : `Open tempo (${h + a} shots) → Over Goals / BTTS`);
+  }
+  if (corners) {
+    const tot = num(corners.home) + num(corners.away);
+    if (tot >= 6) tips.push(isEl ? `Πολλά κόρνερ ήδη (${tot}) → Over ${Math.floor(tot) + 2.5} Κόρνερ` : `High corner pace (${tot}) → Over ${Math.floor(tot) + 2.5} Corners`);
+  }
+  if (cards) {
+    const tot = num(cards.home) + num(cards.away);
+    if (tot >= 3) tips.push(isEl ? `Σκληρό ματς (${tot} κίτρινες) → Over ${Math.floor(tot) + 1.5} Κάρτες` : `Physical match (${tot} yellows) → Over ${Math.floor(tot) + 1.5} Cards`);
+  }
+  return tips.length > 0 ? tips.join(" • ") : null;
+}
+
 interface Props {
   item: MatchWithPredictionDto;
   initialTab: DrawerTab;
@@ -101,7 +135,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
             </div>
             <div className="drawer-score-box">
               <div className="drawer-score">{m.score ? `${m.score.home} - ${m.score.away}` : m.time}</div>
-              <div style={{ fontSize: 10.5, color: "var(--text-muted)", fontFamily: "var(--mono)" }}>{m.date}</div>
+              <div style={{ fontSize: 10.5, color: "var(--text-muted)", fontFamily: "var(--mono)" }}>{fmtDate(m.date)}</div>
             </div>
             <div className="drawer-team away">
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -146,7 +180,16 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                       <span style={{ fontSize: 11, color: "var(--text-muted)", fontWeight: 400 }}>{center?.source}</span>
                     </h4>
                     {center && center.teamStats.length > 0 ? (
-                      <table className="data-table">
+                      <>
+                        {(() => {
+                          const tip = buildInPlayTip(center.teamStats, m.home.shortName, m.away.shortName, lang === "el");
+                          return tip ? (
+                            <div className="callout callout-info" style={{ marginBottom: 12 }}>
+                              <strong>{lang === "el" ? "Live Σύσταση (βάσει εξέλιξης):" : "In-Play Signal:"}</strong> {tip}
+                            </div>
+                          ) : null;
+                        })()}
+                        <table className="data-table">
                         <thead><tr><th>{m.home.shortName}</th><th>Stat</th><th>{m.away.shortName}</th></tr></thead>
                         <tbody>
                           {center.teamStats.map((s) => (
@@ -157,7 +200,8 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                        </table>
+                      </>
                     ) : (
                       <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
                         {lang === "el" ? "Δεν υπάρχουν ακόμα διαθέσιμα live στατιστικά (θα εμφανιστούν μόλις ξεκινήσει ο αγώνας)." : "Live stats will appear once the match begins."}
@@ -364,7 +408,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                       <tbody>
                         {(team.last5 ?? []).map((g, i) => (
                           <tr key={i}>
-                            <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{g.date.slice(5)}</td>
+                            <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{fmtDate(g.date)}</td>
                             <td>{g.venue} {g.opponent}</td>
                             <td><strong>{g.score}</strong></td>
                             {isFb ? <><td>{g.xg}</td><td>{g.shots}</td><td>{g.corners}</td></> : <><td>{g.reb}</td><td>{g.ast}</td><td>{g.fgPct}%</td></>}
@@ -420,7 +464,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                   <tbody>
                     {r.recentGames.map((g, i) => (
                       <tr key={i}>
-                        <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{g.date}</td>
+                        <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{fmtDate(g.date)}</td>
                         <td>{g.fixture}</td>
                         <td><strong>{g.score}</strong></td>
                         {isFb ? <><td>{g.yellows}</td><td>{g.reds}</td><td>{g.fouls}</td></> : <><td>{g.fouls}</td><td>{g.fts}</td><td>{g.totalPts}</td></>}
@@ -441,7 +485,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                   <tbody>
                     {m.h2h.map((h, i) => (
                       <tr key={i}>
-                        <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{h.date}</td>
+                        <td style={{ fontFamily: "var(--mono)", fontSize: 11, color: "var(--text-muted)" }}>{fmtDate(h.date)}</td>
                         <td>{h.venue}</td>
                         <td><strong>{h.homeScore} - {h.awayScore}</strong></td>
                         <td>{h.cardsOrFouls}</td>

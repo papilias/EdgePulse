@@ -135,26 +135,34 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
       </div>
 
       <div className="match-ref-col">
-        <div className="ref-name-line" title={m.referee.name}>
-          <span style={{ color: "var(--amber)" }}>●</span>
-          <span>{m.referee.name}</span>
-        </div>
-        <div className="ref-stats-line">
-          {isFb ? (
-            <>
-              <span className="card-chip"><span className="yc-icon" />{m.referee.yellowPerGame}</span>
-              <span className="card-chip"><span className="rc-icon" />{m.referee.redPerGame}</span>
-              <span className="card-chip">F:{m.referee.foulsPerGame}</span>
-            </>
-          ) : (
-            <>
-              <span className="card-chip">F:{m.referee.foulsPerGame}</span>
-              <span className="card-chip">FT:{m.referee.ftPerGame}</span>
-              <span className="card-chip">{m.referee.totalPointsImpact >= 0 ? "+" : ""}{m.referee.totalPointsImpact} pts</span>
-            </>
-          )}
-          {p.refAlert && <span className="ref-alert-tag">{alertLabel[p.refAlert] ?? p.refAlert}</span>}
-        </div>
+        {m.referee.isEstimated || /\btba\b/i.test(m.referee.name) ? (
+          <div className="ref-name-line" style={{ color: "var(--text-muted)" }}>
+            <span>{lang === "el" ? "Διαιτητής: Δεν ανακοινώθηκε" : "Referee: Not announced"}</span>
+          </div>
+        ) : (
+          <>
+            <div className="ref-name-line" title={m.referee.name}>
+              <span style={{ color: "var(--amber)" }}>●</span>
+              <span>{m.referee.name}</span>
+            </div>
+            <div className="ref-stats-line">
+              {isFb ? (
+                <>
+                  <span className="card-chip"><span className="yc-icon" />{m.referee.yellowPerGame}</span>
+                  <span className="card-chip"><span className="rc-icon" />{m.referee.redPerGame}</span>
+                  <span className="card-chip">F:{m.referee.foulsPerGame}</span>
+                </>
+              ) : (
+                <>
+                  <span className="card-chip">F:{m.referee.foulsPerGame}</span>
+                  <span className="card-chip">FT:{m.referee.ftPerGame}</span>
+                  <span className="card-chip">{m.referee.totalPointsImpact >= 0 ? "+" : ""}{m.referee.totalPointsImpact} pts</span>
+                </>
+              )}
+              {p.refAlert && <span className="ref-alert-tag">{alertLabel[p.refAlert] ?? p.refAlert}</span>}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="match-actions-col">
