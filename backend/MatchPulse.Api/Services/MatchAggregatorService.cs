@@ -163,10 +163,24 @@ public sealed partial class MatchAggregatorService(
                         existing.UpdatedAt = DateTimeOffset.UtcNow;
                     }
 
-                    // Persist odds snapshots for Dropping Odds & historical backtesting
+                    // Save odds snapshots & compute Dropping Odds against opening snapshot
                     var now = DateTimeOffset.UtcNow;
-                    foreach (var it in items)
+                    var matchIds = items.Where(it => it.MarketOdds is not null).Select(it => it.Match.Id).ToList();
+                    var openingMap = new Dictionary<string, OddsSnapshotEntity>(StringComparer.Ordinal);
+                    if (matchIds.Count > 0)
                     {
+                        var snaps = await db.OddsSnapshots
+                            .AsNoTracking()
+                            .Where(s => matchIds.Contains(s.MatchId))
+                            .OrderBy(s => s.CapturedAt)
+                            .ToListAsync(ct);
+                        foreach (var s in snaps)
+                            openingMap.TryAdd(s.MatchId, s);
+                    }
+
+                    for (var i = 0; i < items.Count; i++)
+                    {
+                        var it = items[i];
                         if (it.MarketOdds is null) continue;
                         db.OddsSnapshots.Add(new OddsSnapshotEntity
                         {
@@ -183,9 +197,39 @@ public sealed partial class MatchAggregatorService(
                             BookmakerCount = it.MarketOdds.BookmakerCount,
                             CapturedAt = now
                         });
+
+                        if (openingMap.TryGetValue(it.Match.Id, out var op))
+                        {
+                            double? hDrop = (op.HomeOdd is > 1.01 && it.MarketOdds.HomeOdd is > 1.01)
+                                ? Math.Round(((op.HomeOdd.Value - it.MarketOdds.HomeOdd.Value) / op.HomeOdd.Value) * 100.0, 1)
+                                : null;
+                            double? aDrop = (op.AwayOdd is > 1.01 && it.MarketOdds.AwayOdd is > 1.01)
+                                ? Math.Round(((op.AwayOdd.Value - it.MarketOdds.AwayOdd.Value) / op.AwayOdd.Value) * 100.0, 1)
+                                : null;
+                            items[i] = it with
+                            {
+                                MarketOdds = it.MarketOdds with
+                                {
+                                    OpeningHomeOdd = op.HomeOdd,
+                                    OpeningAwayOdd = op.AwayOdd,
+                                    HomeDropPct = hDrop,
+                                    AwayDropPct = aDrop
+                                }
+                            };
+                        }
                     }
 
+                    // Recompute smart TTL based on live / soon-to-start matches (catches referee announcements!)
+                    var smartTtl = ComputeSmartTtl(dateStr, todayStr, matches, config);
+                    cache.Set(cacheKey, response with { Items = items }, TimeSpan.FromMinutes(smartTtl));
+                    existing = await db.DailySlates.FirstOrDefaultAsync(x => x.CacheKey == cacheKey, ct);
+                    if (existing is not null)
+                        existing.PayloadJson = JsonSerializer.Serialize(response with { Items = items }, JsonOpts);
+
                     await db.SaveChangesAsync(ct);
+
+                    // Throttled automatic DB rotation (runs at most once every 6 hours) so Neon stays compact
+                    await RotateOldRowsAsync(db, cache, ct);
                 }
                 catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or Npgsql.NpgsqlException)
                 {
@@ -195,6 +239,50 @@ public sealed partial class MatchAggregatorService(
         }
 
         return response;
+    }
+
+    private static int ComputeSmartTtl(string dateStr, string todayStr, IReadOnlyList<MatchDto> matches, IConfiguration config)
+    {
+        var configured = config.GetValue<int?>("MatchPulse:CacheMinutes");
+        if (configured.HasValue) return Math.Clamp(configured.Value, 1, 1440);
+        if (!string.Equals(dateStr, todayStr, StringComparison.Ordinal)) return 1440; // 24h for past/future days
+        if (matches.Any(m => m.Status == "live")) return 5; // 5m when live games are in progress
+
+        // Check if any match starts within 2 hours (Athens local clock) to catch referee announcements
+        TimeZoneInfo tz;
+        try { tz = TimeZoneInfo.FindSystemTimeZoneById("Europe/Athens"); }
+        catch (TimeZoneNotFoundException)
+        {
+            try { tz = TimeZoneInfo.FindSystemTimeZoneById("GTB Standard Time"); }
+            catch (TimeZoneNotFoundException) { tz = TimeZoneInfo.Local; }
+        }
+        var nowLocal = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, tz);
+        foreach (var m in matches)
+        {
+            if (m.Status != "upcoming") continue;
+            if (TimeOnly.TryParseExact(m.Time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t))
+            {
+                var start = new DateTimeOffset(nowLocal.Date.Add(t.ToTimeSpan()), nowLocal.Offset);
+                var diffMin = (start - nowLocal).TotalMinutes;
+                if (diffMin >= -15 && diffMin <= 120) return 10; // 10m before kickoff
+            }
+        }
+        return 30;
+    }
+
+    private static async Task RotateOldRowsAsync(MatchPulseDbContext db, IMemoryCache cache, CancellationToken ct)
+    {
+        const string rotKey = "db:last_rotation";
+        if (cache.TryGetValue(rotKey, out _)) return;
+        cache.Set(rotKey, true, TimeSpan.FromHours(6));
+
+        var slateCutoff = DateTimeOffset.UtcNow.AddDays(-30);
+        var oddsCutoff = DateTimeOffset.UtcNow.AddDays(-30);
+        var statsCutoff = DateTimeOffset.UtcNow.AddDays(-14);
+
+        await db.DailySlates.Where(x => x.UpdatedAt < slateCutoff).ExecuteDeleteAsync(ct);
+        await db.OddsSnapshots.Where(x => x.CapturedAt < oddsCutoff).ExecuteDeleteAsync(ct);
+        await db.TeamStatsCache.Where(x => x.UpdatedAt < statsCutoff).ExecuteDeleteAsync(ct);
     }
 
     private static readonly Dictionary<string, int> FootballLeaguePriority = new(StringComparer.OrdinalIgnoreCase)

@@ -220,7 +220,11 @@ public sealed record MarketOddsDto(
     int BookmakerCount,
     double? BestValuePct,
     string? BestValueSide,
-    string UpdatedAt
+    string UpdatedAt,
+    double? OpeningHomeOdd = null,
+    double? OpeningAwayOdd = null,
+    double? HomeDropPct = null,
+    double? AwayDropPct = null
 );
 
 public sealed record MatchWithPredictionDto(

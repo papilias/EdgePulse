@@ -112,6 +112,24 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
                 +{item.marketOdds.bestValuePct.toFixed(1)}% EV ({item.marketOdds.bestValueSide})
               </span>
             )}
+            {item.marketOdds.homeDropPct !== undefined && item.marketOdds.homeDropPct >= 5 && item.marketOdds.openingHomeOdd && item.marketOdds.homeOdd && (
+              <span
+                className="ref-alert-tag"
+                style={{ background: "rgba(245,158,11,0.18)", color: "#fbbf24", borderColor: "rgba(245,158,11,0.4)" }}
+                title={`Opening vs current Home odd`}
+              >
+                ↓1: {item.marketOdds.openingHomeOdd.toFixed(2)}→{item.marketOdds.homeOdd.toFixed(2)}
+              </span>
+            )}
+            {item.marketOdds.awayDropPct !== undefined && item.marketOdds.awayDropPct >= 5 && item.marketOdds.openingAwayOdd && item.marketOdds.awayOdd && (
+              <span
+                className="ref-alert-tag"
+                style={{ background: "rgba(245,158,11,0.18)", color: "#fbbf24", borderColor: "rgba(245,158,11,0.4)" }}
+                title={`Opening vs current Away odd`}
+              >
+                ↓2: {item.marketOdds.openingAwayOdd.toFixed(2)}→{item.marketOdds.awayOdd.toFixed(2)}
+              </span>
+            )}
           </div>
         )}
       </div>

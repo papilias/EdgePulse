@@ -227,6 +227,10 @@ export interface MarketOddsDto {
   bestValuePct?: number;
   bestValueSide?: string;
   updatedAt: string;
+  openingHomeOdd?: number;
+  openingAwayOdd?: number;
+  homeDropPct?: number;
+  awayDropPct?: number;
 }
 
 export interface MatchWithPredictionDto {
