@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm --prefix frontend/matchpulse-web install && npm --prefix frontend/matchpulse-web run build",
+  "outputDirectory": "frontend/matchpulse-web/dist",
+  "framework": null,
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/$1" },
+    { "source": "/((?!api/|assets/|favicon\\.webp).*)", "destination": "/index.html" }
+  ]
+}
