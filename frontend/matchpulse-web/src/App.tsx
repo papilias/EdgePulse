@@ -76,6 +76,28 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    const els = Array.from(document.querySelectorAll<HTMLElement>(".scroll-reveal"));
+    if (els.length === 0) return;
+    if (typeof IntersectionObserver === "undefined") {
+      els.forEach((el) => el.classList.add("is-visible"));
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (e.isIntersecting) {
+            e.target.classList.add("is-visible");
+            io.unobserve(e.target);
+          }
+        }
+      },
+      { threshold: 0.06, rootMargin: "0px 0px -24px 0px" }
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  });
+
   const countries = useMemo(() => [...new Set(items.map((x) => x.match.country))].sort(), [items]);
   const leagues = useMemo(() => [...new Set(items.map((x) => x.match.league))].sort(), [items]);
 
@@ -339,7 +361,7 @@ export default function App() {
             {[...filtered]
               .sort((a, b) => b.prediction.bestPick.confidence - a.prediction.bestPick.confidence)
               .map((entry) => (
-                <div key={entry.match.id} className="pick-card" onClick={() => { setActiveId(entry.match.id); setDrawerTab("predictions"); }}>
+                <div key={entry.match.id} className="pick-card scroll-reveal" onClick={() => { setActiveId(entry.match.id); setDrawerTab("predictions"); }}>
                   <div className="pick-card-top">
                     <span className={`sport-chip chip-${entry.match.sport}`}>{entry.match.flag} {entry.match.league}</span>
                     <span className="pick-conf">{entry.prediction.bestPick.confidence}% • @{entry.prediction.bestPick.fairOdd.toFixed(2)}</span>
@@ -355,7 +377,7 @@ export default function App() {
             {[...filtered]
               .sort((a, b) => b.match.referee.strictness - a.match.referee.strictness)
               .map((entry) => (
-                <div key={entry.match.id} className="ref-card" onClick={() => { setActiveId(entry.match.id); setDrawerTab("referee"); }}>
+                <div key={entry.match.id} className="ref-card scroll-reveal" onClick={() => { setActiveId(entry.match.id); setDrawerTab("referee"); }}>
                   <div className="pick-card-top">
                     <span className={`sport-chip chip-${entry.match.sport}`}>{entry.match.flag} {entry.match.league}</span>
                     <span className={entry.match.referee.strictness >= 72 ? "badge-strict-high" : entry.match.referee.strictness >= 52 ? "badge-strict-mid" : "badge-strict-low"}>
@@ -373,7 +395,7 @@ export default function App() {
             const m = list[0].match;
             const isCol = collapsed.has(key);
             return (
-              <div key={key} className="league-group">
+              <div key={key} className="league-group scroll-reveal">
                 <div
                   className="league-header"
                   onClick={() =>
