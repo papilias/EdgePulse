@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { placeBet } from "../api";
 import { t } from "../i18n";
 import type { Lang, SlipItem } from "../types";
 
@@ -12,6 +13,18 @@ interface Props {
 
 export function SlipDrawer({ items, lang, onRemove, onClear, onClose }: Props) {
   const [bankroll, setBankroll] = useState(500);
+  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  async function logSingleBet(s: SlipItem, stakeAmt: number) {
+    setSavingId(s.id);
+    try {
+      await placeBet({ matchId: s.id, matchup: s.matchup, league: s.league, pick: s.pick, odd: s.fairOdd, stake: Math.max(1, stakeAmt) });
+      setSavedIds((prev) => new Set(prev).add(s.id));
+    } finally {
+      setSavingId(null);
+    }
+  }
   const combined = items.reduce((acc, s) => acc * s.fairOdd, 1);
   const winProb = items.reduce((acc, s) => acc * (s.confidence / 100), 1);
   const avgConf = items.length ? Math.round(items.reduce((acc, s) => acc + s.confidence, 0) / items.length) : 0;
@@ -42,9 +55,17 @@ export function SlipDrawer({ items, lang, onRemove, onClear, onClose }: Props) {
                   <button className="icon-btn" style={{ width: 24, height: 24, fontSize: 13 }} onClick={() => onRemove(s.id)}>×</button>
                 </div>
                 <div className="slip-item-sub">{s.league} • Ref: {s.refNote}</div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6, gap: 6 }}>
                   <span className="pick-badge high" style={{ padding: "3px 8px", fontSize: 11.5 }}>{s.pick}</span>
                   <span style={{ fontFamily: "var(--mono)", fontSize: 12 }}>@{s.fairOdd.toFixed(2)} • {s.confidence}%</span>
+                  <button
+                    className="ghost-btn btn-sm"
+                    style={{ padding: "2px 8px", fontSize: 11 }}
+                    disabled={savingId === s.id || savedIds.has(s.id)}
+                    onClick={() => void logSingleBet(s, suggestedStake || 10)}
+                  >
+                    {savedIds.has(s.id) ? "✓" : savingId === s.id ? "..." : (lang === "el" ? "Καταχώρηση" : "Track")}
+                  </button>
                 </div>
               </div>
             ))

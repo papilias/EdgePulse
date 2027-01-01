@@ -1,4 +1,4 @@
-import type { AiAnalysisDto, BacktestResultDto, HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
+import type { AiAnalysisDto, BacktestResultDto, BetsResponseDto, EloDataDto, HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
 
 const BASE = "/api";
 
@@ -95,4 +95,29 @@ export async function fetchBacktest(
   const res = await fetch(`${BASE}/analytics/backtest?${params.toString()}`);
   if (!res.ok) throw new Error(`Backtest ${res.status}`);
   return (await res.json()) as BacktestResultDto;
+}
+
+export async function fetchBets(): Promise<BetsResponseDto> {
+  const res = await fetch(`${BASE}/bets`);
+  if (!res.ok) throw new Error(`Bets ${res.status}`);
+  return (await res.json()) as BetsResponseDto;
+}
+
+export async function placeBet(payload: { matchId: string; matchup: string; league: string; pick: string; odd: number; stake: number }): Promise<void> {
+  const res = await fetch(`${BASE}/bets`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error(`PlaceBet ${res.status}`);
+}
+
+export async function deleteBet(id: number): Promise<void> {
+  await fetch(`${BASE}/bets?id=${encodeURIComponent(String(id))}`, { method: "DELETE" });
+}
+
+export async function fetchEloData(): Promise<EloDataDto> {
+  const res = await fetch(`${BASE}/analytics/elo`);
+  if (!res.ok) throw new Error(`Elo ${res.status}`);
+  return (await res.json()) as EloDataDto;
 }

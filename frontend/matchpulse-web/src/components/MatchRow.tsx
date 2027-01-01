@@ -150,20 +150,33 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
               <span>{pickWon === true ? "✓ " : pickWon === false ? "✗ " : ""}{p.bestPick.shortLabel}</span>
               <span className="pick-conf">{p.bestPick.confidence}%</span>
             </div>
-            {(p.refAlert || p.bestPick.confidence >= 72) && (
-              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
-                {p.refAlert && (
-                  <span className="ref-alert-tag" style={{ background: "rgba(245,158,11,0.18)", color: "#fbbf24", borderColor: "rgba(245,158,11,0.4)" }}>
-                    {alertLabel[p.refAlert] ?? "ALERT"}
-                  </span>
-                )}
-                {p.bestPick.confidence >= 72 && (
-                  <span className="ref-alert-tag" style={{ background: "rgba(16,185,129,0.18)", color: "#34d399", borderColor: "rgba(16,185,129,0.4)" }}>
-                    ⚡ {lang === "el" ? "ΥΨΗΛΗ ΕΜΠΙΣΤΟΣΥΝΗ" : "HIGH CONF"}
-                  </span>
-                )}
-              </div>
-            )}
+            {(() => {
+              const alerts: { label: string; style: React.CSSProperties }[] = [];
+              const hasReal = !isFb || (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || Boolean(item.marketOdds);
+              if (p.refAlert && !m.referee.statsEstimated) {
+                alerts.push({ label: alertLabel[p.refAlert] ?? "ALERT", style: { background: "rgba(245,158,11,0.18)", color: "#fbbf24", borderColor: "rgba(245,158,11,0.45)" } });
+              }
+              if (isFb && !m.referee.statsEstimated && m.referee.redPerGame >= 0.28) {
+                alerts.push({ label: lang === "el" ? "🟥 ALERT ΚΟΚΚΙΝΗ" : "🟥 RED ALERT", style: { background: "rgba(239,68,68,0.2)", color: "#fca5a5", borderColor: "rgba(239,68,68,0.5)" } });
+              }
+              if (item.marketOdds && ((item.marketOdds.homeDropPct ?? 0) >= 7 || (item.marketOdds.awayDropPct ?? 0) >= 7)) {
+                alerts.push({ label: "🔥 STEAM MOVE", style: { background: "rgba(249,115,22,0.2)", color: "#fdba74", borderColor: "rgba(249,115,22,0.5)" } });
+              }
+              if (isFb && hasReal && p.over25 >= 0.65 && p.bttsYes >= 0.62) {
+                alerts.push({ label: "⚽ GOAL FEST", style: { background: "rgba(34,211,238,0.18)", color: "#67e8f9", borderColor: "rgba(34,211,238,0.45)" } });
+              }
+              if (hasReal && p.bestPick.confidence >= 72) {
+                alerts.push({ label: lang === "el" ? "⚡ ΥΨΗΛΗ ΕΜΠΙΣΤΟΣΥΝΗ" : "⚡ HIGH CONF", style: { background: "rgba(16,185,129,0.18)", color: "#34d399", borderColor: "rgba(16,185,129,0.4)" } });
+              }
+              if (alerts.length === 0) return null;
+              return (
+                <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
+                  {alerts.map((a) => (
+                    <span key={a.label} className="ref-alert-tag" style={a.style}>{a.label}</span>
+                  ))}
+                </div>
+              );
+            })()}
             <div className="pick-meta">
               <span>@{p.bestPick.fairOdd.toFixed(2)}</span>
               {(() => {

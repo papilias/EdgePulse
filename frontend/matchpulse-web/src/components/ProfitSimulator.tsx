@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { fetchBacktest, fetchHitRate } from "../api";
-import type { BacktestResultDto, HitRateDto, Lang } from "../types";
+import { deleteBet, fetchBacktest, fetchBets, fetchEloData, fetchHitRate } from "../api";
+import type { BacktestResultDto, BetsResponseDto, EloDataDto, HitRateDto, Lang } from "../types";
 
 export function ProfitSimulator({ lang }: { lang: Lang }) {
   const isEl = lang === "el";
   const [hitRate, setHitRate] = useState<HitRateDto | null>(null);
+  const [betsData, setBetsData] = useState<BetsResponseDto | null>(null);
+  const [eloData, setEloData] = useState<EloDataDto | null>(null);
   const [btEv, setBtEv] = useState(0);
   const [btConf, setBtConf] = useState(55);
   const [btSport, setBtSport] = useState("all");
@@ -13,11 +15,17 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
   const [btLoading, setBtLoading] = useState(false);
 
   useEffect(() => {
-    void fetchHitRate()
-      .then((res) => setHitRate(res))
-      .catch(() => setHitRate(null));
+    void fetchHitRate().then(setHitRate).catch(() => setHitRate(null));
+    void fetchBets().then(setBetsData).catch(() => setBetsData(null));
+    void fetchEloData().then(setEloData).catch(() => setEloData(null));
     void runBt(0, 55, "all", false);
   }, []);
+
+  async function removeBet(id: number) {
+    await deleteBet(id);
+    const updated = await fetchBets().catch(() => null);
+    if (updated) setBetsData(updated);
+  }
 
   async function runBt(ev: number, conf: number, sp: string, d1: boolean) {
     setBtLoading(true);
@@ -161,6 +169,72 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
           </div>
         )}
       </div>
+      {betsData && (
+        <div className="panel">
+          <h4 className="panel-title">
+            <span>{isEl ? "Personal Bet Tracker (Αυτόματη εκκαθάριση)" : "Personal Bet Tracker (Auto-settled)"}</span>
+            <span style={{ fontSize: 12, color: betsData.summary.netProfit >= 0 ? "#34d399" : "#f87171" }}>
+              {betsData.summary.netProfit >= 0 ? "+" : ""}€{betsData.summary.netProfit.toFixed(2)} • ROI {betsData.summary.roiPct >= 0 ? "+" : ""}{betsData.summary.roiPct.toFixed(1)}%
+            </span>
+          </h4>
+          {betsData.bets.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+              {isEl ? "Δεν έχεις καταχωρήσει πονταρίσματα ακόμα. Άνοιξε το Δελτίο και πάτα «Καταχώρηση»!" : "No tracked bets yet. Open your Slip and click Track!"}
+            </div>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr><th>{isEl ? "Αγώνας" : "Match"}</th><th>Pick</th><th>Odd</th><th>Stake</th><th>Status</th><th>P/L</th><th /></tr>
+              </thead>
+              <tbody>
+                {betsData.bets.map((b) => (
+                  <tr key={b.id}>
+                    <td><strong>{b.matchup}</strong><div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{b.league}</div></td>
+                    <td>{b.pick}</td>
+                    <td>@{b.odd.toFixed(2)}</td>
+                    <td>€{b.stake.toFixed(0)}</td>
+                    <td style={{ color: b.status === "won" ? "#34d399" : b.status === "lost" ? "#f87171" : "#fbbf24" }}>{b.status.toUpperCase()}</td>
+                    <td style={{ color: (b.profit ?? 0) >= 0 ? "#34d399" : "#f87171" }}>{b.profit === null ? "—" : `${b.profit >= 0 ? "+" : ""}€${b.profit.toFixed(2)}`}</td>
+                    <td><button className="icon-btn" style={{ width: 22, height: 22, fontSize: 12 }} onClick={() => void removeBet(b.id)}>×</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {eloData && (eloData.leagueBaselines.length > 0 || eloData.topTeams.length > 0) && (
+        <div className="cards-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
+          {eloData.topTeams.length > 0 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "Top Elo Ratings (από ιστορικό βάσης)" : "Top Elo Ratings (DB history)"}</span></h4>
+              <table className="data-table">
+                <thead><tr><th>{isEl ? "Ομάδα" : "Team"}</th><th>Sport</th><th>Elo</th><th>G</th></tr></thead>
+                <tbody>
+                  {eloData.topTeams.slice(0, 10).map((t) => (
+                    <tr key={`${t.sport}-${t.team}`}><td><strong>{t.team}</strong></td><td>{t.sport}</td><td style={{ color: "var(--primary-glow)" }}>{t.elo.toFixed(1)}</td><td>{t.games}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {eloData.leagueBaselines.length > 0 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "Μέσοι Όροι Λίγκας (League Baselines)" : "League Baselines"}</span></h4>
+              <table className="data-table">
+                <thead><tr><th>{isEl ? "Λίγκα" : "League"}</th><th>Avg</th><th>O2.5</th><th>BTTS</th></tr></thead>
+                <tbody>
+                  {eloData.leagueBaselines.slice(0, 10).map((l) => (
+                    <tr key={`${l.sport}-${l.league}`}><td><strong>{l.league}</strong></td><td>{l.avgTotal.toFixed(2)}</td><td>{l.over25Pct.toFixed(0)}%</td><td>{l.bttsPct.toFixed(0)}%</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="panel-card" style={{ padding: 18, color: "var(--text-secondary)", fontSize: 13 }}>
         {isEl
           ? "Τα παραπάνω ποσοστά υπολογίζονται ζωντανά από τα αποθηκευμένα ολοκληρωμένα ματς στη βάση δεδομένων. Για Προσομοίωση Αγώνα (10.000 σενάρια) άνοιξε οποιονδήποτε αγώνα → Προγνωστικά & Μοντέλο."

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ensureTables, getSql } from "../_lib/db.js";
+import { runLearningPipeline } from "../_lib/learning.js";
 
 function athensDateOffset(daysOffset: number): string {
   const d = new Date(Date.now() + daysOffset * 86400_000);
@@ -55,10 +56,17 @@ export default async function handler(req: any, res: any) {
     } catch { /* ignore rotation failure if table absent */ }
   }
 
+  // Self-learning: archive final scores, update Elo ratings & league baselines, auto-settle open bets
+  let learning: any = null;
+  try {
+    learning = await runLearningPipeline();
+  } catch { /* ignore */ }
+
   return res.status(yRes.ok || tRes.ok ? 200 : 502).json({
     ok: yRes.ok || tRes.ok,
     synced: [yRes, tRes],
     pruned,
+    learning,
     syncedAt: new Date().toISOString()
   });
 }

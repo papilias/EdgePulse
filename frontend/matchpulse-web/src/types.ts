@@ -91,6 +91,37 @@ export interface BacktestResultDto {
   avgOdd: number;
 }
 
+export interface BetItemDto {
+  id: number;
+  matchId: string;
+  matchup: string;
+  league: string;
+  pick: string;
+  odd: number;
+  stake: number;
+  status: "open" | "won" | "lost";
+  profit: number | null;
+  placedAt: string;
+}
+
+export interface BetsResponseDto {
+  bets: BetItemDto[];
+  summary: {
+    totalBets: number;
+    settled: number;
+    won: number;
+    totalStaked: number;
+    netProfit: number;
+    roiPct: number;
+    winRatePct: number;
+  };
+}
+
+export interface EloDataDto {
+  topTeams: { sport: string; team: string; elo: number; games: number }[];
+  leagueBaselines: { sport: string; league: string; games: number; avgTotal: number; over25Pct: number; bttsPct: number }[];
+}
+
 export interface ScoreDto {
   home: number;
   away: number;
