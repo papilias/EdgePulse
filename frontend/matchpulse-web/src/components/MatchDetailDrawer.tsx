@@ -817,13 +817,18 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
 
           {tab === "referee" && (
             <>
-              {r.isEstimated || /\btba\b/i.test(r.name) ? (
+              {r.isEstimated || r.statsEstimated || r.gamesOfficiated === 0 || /\btba\b/i.test(r.name) ? (
                 <>
                   <div className="callout callout-info">
-                    <strong>{lang === "el" ? "Δεν έχει ανακοινωθεί διαιτητής" : "Referee not announced"}:</strong>{" "}
+                    <strong>
+                      {r.isEstimated || /\btba\b/i.test(r.name)
+                        ? (lang === "el" ? "Δεν έχει ανακοινωθεί διαιτητής" : "Referee not announced")
+                        : r.name}
+                      :
+                    </strong>{" "}
                     {lang === "el"
-                      ? `Παρακάτω εμφανίζονται ενδεικτικά μόνο οι μέσοι όροι της κατηγορίας (${m.league} • ${m.country}) — όχι ατομικά στατιστικά διαιτητή.`
-                      : `Showing league baseline averages (${m.league} • ${m.country}) only — not individual referee statistics.`}
+                      ? `Δεν υπάρχουν ακόμα πραγματικά καταγεγραμμένα στατιστικά διαιτητή (θα αποθηκευτούν αυτόματα μόλις ολοκληρωθούν αγώνες του).`
+                      : `No verified individual referee statistics recorded yet (auto-collected as matches finish).`}
                   </div>
                   <div className="panel">
                     <h4 className="panel-title">{lang === "el" ? `Μέσοι Όροι Πρωταθλήματος (${m.league})` : `League Averages (${m.league})`}</h4>
@@ -831,8 +836,8 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                       {isFb ? (
                         <>
                           <div className="mini-stat"><div className="mini-stat-label">Μ.Ο. Κίτρινες</div><div className="mini-stat-val" style={{ color: "#facc15" }}>{r.leagueAvgYellow}</div></div>
-                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.home.shortName})</div><div className="mini-stat-val">{m.home.yellowAvg} YC</div></div>
-                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.away.shortName})</div><div className="mini-stat-val">{m.away.yellowAvg} YC</div></div>
+                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.home.shortName})</div><div className="mini-stat-val">{m.home.yellowAvg > 0 ? `${m.home.yellowAvg} YC` : "—"}</div></div>
+                          <div className="mini-stat"><div className="mini-stat-label">Ομάδα ({m.away.shortName})</div><div className="mini-stat-val">{m.away.yellowAvg > 0 ? `${m.away.yellowAvg} YC` : "—"}</div></div>
                         </>
                       ) : (
                         <>

@@ -169,8 +169,8 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
       leagueSlug: `apifb.${league.id ?? 0}`, country, flag: FLAGS[country] ?? "🌐", tier: "League",
       date: dateStr, time: toAthensTime(fix.date), status, minute, score,
       venue: fix.venue?.name ?? `${homeName} Stadium`,
-      home: await resolveTeam(Number(teams.home?.id ?? 0), homeName),
-      away: await resolveTeam(Number(teams.away?.id ?? 0), awayName),
+      home: { ...(await resolveTeam(Number(teams.home?.id ?? 0), homeName)), logoUrl: teams.home?.logo ?? undefined },
+      away: { ...(await resolveTeam(Number(teams.away?.id ?? 0), awayName)), logoUrl: teams.away?.logo ?? undefined },
       referee: defaultFootballRef(refName, country),
       h2h: [],
       origin: { mode: "LIVE", fixtureSource: "API-Football v3", statsSource: "Real Last-5 (Neon cached)", refereeSource: refName.includes("TBA") ? "Referee TBA" : "API-Football v3" }
