@@ -204,34 +204,48 @@ export default function App() {
       map.set(k, arr);
     });
 
-    const leagueRank = (m: MatchWithPredictionDto["match"]) => {
+    const leagueRank = (itemsInLeague: MatchWithPredictionDto[]) => {
+      const m = itemsInLeague[0].match;
       if (m.sport === "euroleague") return 900;
       if (m.sport === "nba") return 910;
       const n = `${m.league} ${m.country}`.toLowerCase();
-      if (n.includes("champions league")) return 1;
-      if (n.includes("premier league") && n.includes("england")) return 2;
-      if (n.includes("la liga") && !n.includes("la liga 2")) return 3;
-      if (n.includes("serie a") && n.includes("italy")) return 4;
-      if (n.includes("bundesliga") && n.includes("germany") && !n.includes("2.")) return 5;
-      if (n.includes("ligue 1") && n.includes("france")) return 6;
-      if (n.includes("super league") && n.includes("greece")) return 7;
-      if (n.includes("europa league")) return 8;
-      if (n.includes("conference league")) return 9;
-      if (n.includes("eredivisie")) return 10;
-      if (n.includes("primeira liga") || n.includes("taça de portugal") || n.includes("taca de portugal")) return 11;
-      if (n.includes("süper lig") || n.includes("super lig")) return 12;
-      if (n.includes("saudi")) return 15;
-      if (n.includes("premiership") && n.includes("scotland")) return 16;
-      if (n.includes("pro league") && n.includes("belgium")) return 17;
-      if (n.includes("mls") || n.includes("brasileirão") || n.includes("liga profesional")) return 20;
-      return 100;
+      const hasAnyRealData = itemsInLeague.some((x) => (x.match.home.last5?.length ?? 0) > 0 || (x.match.away.last5?.length ?? 0) > 0 || Boolean(x.marketOdds));
+      const dataBonus = hasAnyRealData ? 0 : 120;
+      const tier = (m.tier ?? "").toLowerCase();
+      const isDiv2 = tier === "div 2" || n.includes("division 2") || n.includes("championship");
+      const isDiv3 = tier === "div 3" || tier === "div 4" || n.includes("division 3") || n.includes("league one") || n.includes("league two");
+      const isFriendly = tier === "friendly" || n.includes("friendly") || n.includes("friendlies");
+      const isYouth = tier === "youth";
+
+      if (n.includes("champions league") && !n.includes("women")) return 1 + dataBonus * 0.1;
+      if (n.includes("premier league") && n.includes("england")) return 2 + dataBonus * 0.1;
+      if (n.includes("la liga") && !n.includes("la liga 2")) return 3 + dataBonus * 0.1;
+      if (n.includes("serie a") && n.includes("italy")) return 4 + dataBonus * 0.1;
+      if (n.includes("bundesliga") && n.includes("germany") && !n.includes("2.")) return 5 + dataBonus * 0.1;
+      if (n.includes("ligue 1") && n.includes("france")) return 6 + dataBonus * 0.1;
+      if (n.includes("super league") && n.includes("greece")) return 7 + dataBonus * 0.1;
+      if (n.includes("europa league")) return 8 + dataBonus * 0.1;
+      if (n.includes("conference league")) return 9 + dataBonus * 0.1;
+      if (n.includes("eredivisie")) return 10 + dataBonus * 0.1;
+      if (n.includes("primeira liga") || n.includes("taça de portugal") || n.includes("taca de portugal")) return 11 + dataBonus * 0.1;
+      if (n.includes("süper lig") || n.includes("super lig")) return 12 + dataBonus * 0.1;
+      if (n.includes("championship") && n.includes("england")) return 14 + dataBonus * 0.2;
+      if (n.includes("premiership") && n.includes("scotland")) return 15 + dataBonus * 0.2;
+      if (n.includes("pro league") && n.includes("belgium")) return 16 + dataBonus * 0.2;
+      if (n.includes("pro league") && n.includes("saudi")) return 18 + dataBonus * 0.2;
+      if (n.includes("mls") || n.includes("brasileirão") || n.includes("liga profesional")) return 20 + dataBonus * 0.2;
+      if (isFriendly || isYouth) return 400 + dataBonus;
+      if (isDiv3) return 300 + dataBonus;
+      if (isDiv2) return 220 + dataBonus;
+      if (tier === "cup") return 180 + dataBonus;
+      return 100 + dataBonus;
     };
 
     return [...map.entries()].sort((a, b) => {
       const aFav = favLeagues.includes(a[0]) ? -1000 : 0;
       const bFav = favLeagues.includes(b[0]) ? -1000 : 0;
-      const ra = aFav + leagueRank(a[1][0].match);
-      const rb = bFav + leagueRank(b[1][0].match);
+      const ra = aFav + leagueRank(a[1]);
+      const rb = bFav + leagueRank(b[1]);
       if (ra !== rb) return ra - rb;
       return a[1][0].match.league.localeCompare(b[1][0].match.league);
     });
@@ -261,15 +275,6 @@ export default function App() {
             }
           ]
     );
-  }
-
-  function exportAllJson() {
-    const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `matchpulse_${date}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
   }
 
   return (
@@ -456,7 +461,6 @@ export default function App() {
             <button className="ghost-btn btn-sm" onClick={() => { setCountry("all"); setLeague("all"); setStatus("all"); setMarket("all"); setSort("time"); setSearch(""); setFavOnly(false); }}>
               {t(lang, "resetFilters")}
             </button>
-            <button className="ghost-btn btn-sm" onClick={exportAllJson}>{t(lang, "exportJson")}</button>
           </div>
         </section>
 

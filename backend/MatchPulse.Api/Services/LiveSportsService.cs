@@ -1101,11 +1101,13 @@ public sealed partial class LiveSportsService(
             var rng = new DeterministicRng($"apifb-{id}");
             var opps = new[] { homeName, awayName };
 
+            var leagueName = league.TryGetProperty("name", out var ln) ? ln.GetString() ?? "Football" : "Football";
+            var cleanCountry = country.Replace('-', ' ');
             list.Add(new MatchDto(
                 Id: $"apifb-{id}", Sport: "football",
-                League: league.TryGetProperty("name", out var ln) ? ln.GetString() ?? "Football" : "Football",
+                League: leagueName,
                 LeagueSlug: $"apifb.{league.GetProperty("id").GetInt32()}",
-                Country: country, Flag: DataCatalog.GetFlag(country), Tier: "League",
+                Country: cleanCountry, Flag: DataCatalog.GetFlag(country), Tier: DataCatalog.InferTier(leagueName, cleanCountry),
                 Date: dateStr, Time: FormatTime(fix.TryGetProperty("date", out var fd) ? fd.GetString() : null),
                 Status: status, Minute: minute, Score: score, Venue: venueName,
                 Home: (await ResolveRealFootballTeamAsync(homeId, homeName, opps, rng)) with { LogoUrl = homeLogo },

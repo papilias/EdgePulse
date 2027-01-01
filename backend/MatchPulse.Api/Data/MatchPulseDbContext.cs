@@ -39,11 +39,21 @@ public sealed class TeamStatsCacheEntity
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+public sealed class AiAnalysisEntity
+{
+    public string MatchId { get; set; } = string.Empty;
+    public string Lang { get; set; } = "el";
+    public string Mode { get; set; } = "rules";
+    public string PayloadJson { get; set; } = string.Empty;
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class MatchPulseDbContext(DbContextOptions<MatchPulseDbContext> options) : DbContext(options)
 {
     public DbSet<DailySlateEntity> DailySlates => Set<DailySlateEntity>();
     public DbSet<OddsSnapshotEntity> OddsSnapshots => Set<OddsSnapshotEntity>();
     public DbSet<TeamStatsCacheEntity> TeamStatsCache => Set<TeamStatsCacheEntity>();
+    public DbSet<AiAnalysisEntity> AiAnalyses => Set<AiAnalysisEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -77,6 +87,15 @@ public sealed class MatchPulseDbContext(DbContextOptions<MatchPulseDbContext> op
             e.Property(x => x.Sport).HasMaxLength(24);
             e.Property(x => x.TeamName).HasMaxLength(128);
             e.Property(x => x.Season).HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<AiAnalysisEntity>(e =>
+        {
+            e.ToTable("ai_analyses");
+            e.HasKey(x => new { x.MatchId, x.Lang });
+            e.Property(x => x.MatchId).HasMaxLength(96);
+            e.Property(x => x.Lang).HasMaxLength(8);
+            e.Property(x => x.Mode).HasMaxLength(16);
         });
     }
 }

@@ -275,3 +275,17 @@ public sealed record ProviderStatusDto(
     bool FootballDataConfigured,
     string EuroLeagueSeason
 );
+
+public sealed record AiAnalysisDto(
+    string MatchId,
+    string Mode,
+    string Tag,
+    int ConfidenceAdjust,
+    string Summary,
+    List<string> Bullets,
+    List<string> Risks,
+    List<string> Injuries,
+    string Verdict,
+    string UpdatedAt,
+    bool Cached = false
+);

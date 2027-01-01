@@ -251,6 +251,20 @@ export interface QuarterProjDto {
   away: number;
 }
 
+export interface AiAnalysisDto {
+  matchId: string;
+  mode: string;
+  tag: string;
+  confidenceAdjust: number;
+  summary: string;
+  bullets: string[];
+  risks: string[];
+  injuries: string[];
+  verdict: string;
+  updatedAt: string;
+  cached: boolean;
+}
+
 export interface PredictionDto {
   sport: Sport;
   expectedHome: number;

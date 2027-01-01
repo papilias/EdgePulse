@@ -111,6 +111,7 @@ builder.Services.AddSingleton<SafeHttpGuard>();
 builder.Services.AddScoped<OddsService>();
 builder.Services.AddScoped<LiveSportsService>();
 builder.Services.AddScoped<MatchAggregatorService>();
+builder.Services.AddScoped<AiAnalysisService>();
 
 var app = builder.Build();
 
@@ -120,6 +121,16 @@ if (!string.IsNullOrWhiteSpace(dbConn))
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<MatchPulseDbContext>();
     await db.Database.EnsureCreatedAsync();
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS ai_analyses (
+            "MatchId" varchar(96) NOT NULL,
+            "Lang" varchar(8) NOT NULL,
+            "Mode" varchar(16) NOT NULL,
+            "PayloadJson" text NOT NULL,
+            "UpdatedAt" timestamptz NOT NULL,
+            CONSTRAINT "PK_ai_analyses" PRIMARY KEY ("MatchId", "Lang")
+        );
+        """);
 }
 
 app.UseExceptionHandler(); // Returns RFC 7807 ProblemDetails without leaking stack traces

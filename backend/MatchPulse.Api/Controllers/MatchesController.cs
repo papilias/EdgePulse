@@ -10,7 +10,8 @@ namespace MatchPulse.Api.Controllers;
 [Route("api/matches")]
 public sealed partial class MatchesController(
     MatchAggregatorService aggregator,
-    PredictionEngine predictor) : ControllerBase
+    PredictionEngine predictor,
+    AiAnalysisService aiAnalyst) : ControllerBase
 {
     [GeneratedRegex(@"^[a-zA-Z0-9._-]{1,96}$")]
     private static partial Regex SafeIdRegex();
@@ -75,5 +76,33 @@ public sealed partial class MatchesController(
 
         var pred = predictor.Compute(item.Match, request.FormWeight, request.HomeAdv, request.RefWeight, request.Lang);
         return Ok(pred);
+    }
+
+    [HttpPost("{matchId}/ai-analysis")]
+    public async Task<ActionResult<AiAnalysisDto>> AnalyzeMatch(
+        string matchId,
+        [FromQuery] string? date,
+        [FromQuery] string lang = "el",
+        [FromQuery] bool refresh = false,
+        CancellationToken ct = default)
+    {
+        if (!SafeIdRegex().IsMatch(matchId))
+            return BadRequest(new ProblemDetails { Title = "Invalid matchId" });
+
+        var dateStr = string.IsNullOrWhiteSpace(date)
+            ? DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : date.Trim();
+
+        if (!DateOnly.TryParseExact(dateStr, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return BadRequest(new ProblemDetails { Title = "Invalid date" });
+
+        var safeLang = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase) ? "en" : "el";
+        var slate = await aggregator.GetSlateAsync(dateStr, true, false, safeLang, null, null, null, ct);
+        var item = slate.Items.FirstOrDefault(x => string.Equals(x.Match.Id, matchId, StringComparison.Ordinal));
+        if (item is null)
+            return NotFound(new ProblemDetails { Title = "Match not found" });
+
+        var analysis = await aiAnalyst.AnalyzeAsync(item, safeLang, refresh, ct);
+        return Ok(analysis);
     }
 }

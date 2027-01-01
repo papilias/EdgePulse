@@ -1,4 +1,4 @@
-import type { HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
+import type { AiAnalysisDto, HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
 
 const BASE = "/api";
 
@@ -64,4 +64,18 @@ export async function fetchHitRate(): Promise<HitRateDto> {
   const res = await fetch(`${BASE}/analytics/hitrate`);
   if (!res.ok) throw new Error(`HitRate ${res.status}`);
   return (await res.json()) as HitRateDto;
+}
+
+export async function fetchAiAnalysis(
+  matchId: string,
+  date: string,
+  lang: Lang,
+  refresh = false
+): Promise<AiAnalysisDto> {
+  const params = new URLSearchParams({ date, lang, refresh: String(refresh) });
+  const res = await fetch(`${BASE}/matches/${encodeURIComponent(matchId)}/ai-analysis?${params.toString()}`, {
+    method: "POST"
+  });
+  if (!res.ok) throw new Error(`AI Analysis ${res.status}`);
+  return (await res.json()) as AiAnalysisDto;
 }

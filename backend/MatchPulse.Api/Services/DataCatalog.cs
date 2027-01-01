@@ -52,16 +52,53 @@ public static partial class DataCatalog
     {
         ["Greece"] = "🇬🇷", ["England"] = "🏴", ["Spain"] = "🇪🇸", ["Italy"] = "🇮🇹", ["Germany"] = "🇩🇪",
         ["France"] = "🇫🇷", ["Portugal"] = "🇵🇹", ["Netherlands"] = "🇳🇱", ["Turkey"] = "🇹🇷", ["Belgium"] = "🇧🇪",
-        ["Scotland"] = "🏴", ["Austria"] = "🇦🇹", ["Poland"] = "🇵🇱", ["Brazil"] = "🇧🇷", ["Argentina"] = "🇦🇷",
-        ["Mexico"] = "🇲🇽", ["USA"] = "🇺🇸", ["Japan"] = "🇯🇵", ["Australia"] = "🇦🇺", ["Saudi Arabia"] = "🇸🇦",
-        ["South Africa"] = "🇿🇦", ["Europe"] = "🇪🇺", ["South America"] = "🌎", ["World"] = "🌐"
+        ["Scotland"] = "🏴", ["Wales"] = "🏴", ["Northern Ireland"] = "🇬🇧", ["Ireland"] = "🇮🇪",
+        ["Austria"] = "🇦🇹", ["Switzerland"] = "🇨🇭", ["Denmark"] = "🇩🇰", ["Sweden"] = "🇸🇪", ["Norway"] = "🇳🇴",
+        ["Finland"] = "🇫🇮", ["Iceland"] = "🇮🇸", ["Poland"] = "🇵🇱", ["Czech Republic"] = "🇨🇿", ["Czechia"] = "🇨🇿",
+        ["Slovakia"] = "🇸🇰", ["Hungary"] = "🇭🇺", ["Romania"] = "🇷🇴", ["Bulgaria"] = "🇧🇬", ["Croatia"] = "🇭🇷",
+        ["Serbia"] = "🇷🇸", ["Slovenia"] = "🇸🇮", ["Bosnia and Herzegovina"] = "🇧🇦", ["Montenegro"] = "🇲🇪",
+        ["Albania"] = "🇦🇱", ["North Macedonia"] = "🇲🇰", ["Cyprus"] = "🇨🇾", ["Ukraine"] = "🇺🇦", ["Russia"] = "🇷🇺",
+        ["Israel"] = "🇮🇱", ["Georgia"] = "🇬🇪", ["Armenia"] = "🇦🇲", ["Azerbaijan"] = "🇦🇿", ["Kazakhstan"] = "🇰🇿",
+        ["Malta"] = "🇲🇹", ["Luxembourg"] = "🇱🇺", ["Estonia"] = "🇪🇪", ["Latvia"] = "🇱🇻", ["Lithuania"] = "🇱🇹",
+        ["Brazil"] = "🇧🇷", ["Argentina"] = "🇦🇷", ["Uruguay"] = "🇺🇾", ["Chile"] = "🇨🇱", ["Colombia"] = "🇨🇴",
+        ["Peru"] = "🇵🇪", ["Ecuador"] = "🇪🇨", ["Paraguay"] = "🇵🇾", ["Bolivia"] = "🇧🇴", ["Venezuela"] = "🇻🇪",
+        ["Mexico"] = "🇲🇽", ["USA"] = "🇺🇸", ["Canada"] = "🇨🇦", ["Costa Rica"] = "🇨🇷", ["Jamaica"] = "🇯🇲",
+        ["Japan"] = "🇯🇵", ["South Korea"] = "🇰🇷", ["China"] = "🇨🇳", ["Australia"] = "🇦🇺", ["New Zealand"] = "🇳🇿",
+        ["Saudi Arabia"] = "🇸🇦", ["UAE"] = "🇦🇪", ["United Arab Emirates"] = "🇦🇪", ["Qatar"] = "🇶🇦",
+        ["Bahrain"] = "🇧🇭", ["Kuwait"] = "🇰🇼", ["Oman"] = "🇴🇲", ["Jordan"] = "🇯🇴", ["Iraq"] = "🇮🇶",
+        ["Iran"] = "🇮🇷", ["Syria"] = "🇸🇾", ["India"] = "🇮🇳", ["Thailand"] = "🇹🇭", ["Indonesia"] = "🇮🇩",
+        ["Egypt"] = "🇪🇬", ["Morocco"] = "🇲🇦", ["Tunisia"] = "🇹🇳", ["Algeria"] = "🇩🇿", ["Nigeria"] = "🇳🇬",
+        ["Ghana"] = "🇬🇭", ["Senegal"] = "🇸🇳", ["Tanzania"] = "🇹🇿", ["Kenya"] = "🇰🇪", ["South Africa"] = "🇿🇦",
+        ["Europe"] = "🇪🇺", ["South America"] = "🌎", ["World"] = "🌐"
     };
 
     [GeneratedRegex(@"\b(FC|CF|AC|AS|SC|CD|UD|FK|SK|AKTOR|BC|United|City|Town|Club)\b", RegexOptions.IgnoreCase)]
     private static partial Regex StripTokensRegex();
 
-    public static string GetFlag(string country) =>
-        CountryFlags.TryGetValue(country, out var f) ? f : "🌐";
+    public static string GetFlag(string country)
+    {
+        if (string.IsNullOrWhiteSpace(country)) return "🌐";
+        if (CountryFlags.TryGetValue(country, out var f)) return f;
+        var norm = country.Replace('-', ' ').Trim();
+        return CountryFlags.TryGetValue(norm, out f) ? f : "🌐";
+    }
+
+    public static string InferTier(string leagueName, string? country = null)
+    {
+        var n = (leagueName ?? "").ToLowerInvariant();
+        if (n.Contains("champions league") && !n.Contains("women")) return "UCL";
+        if (n.Contains("europa league")) return "UEL";
+        if (n.Contains("conference league")) return "UECL";
+        if (n.Contains("women") || n.Contains("femin") || n.Contains("femen")) return "Women";
+        if (n.Contains("u19") || n.Contains("u20") || n.Contains("u21") || n.Contains("u23") || n.Contains("youth") || n.Contains("reserve")) return "Youth";
+        if (n.Contains("friendly") || n.Contains("friendlies")) return "Friendly";
+        if (n.Contains("cup") || n.Contains("copa") || n.Contains("taça") || n.Contains("taca") || n.Contains("coupe") || n.Contains("pokal") || n.Contains("coppa") || n.Contains("kypello")) return "Cup";
+        if (n.Contains("league four") || n.Contains("div 4") || n.Contains("division 4") || n.Contains("4.")) return "Div 4";
+        if (n.Contains("league one") || n.Contains("div 3") || n.Contains("division 3") || n.Contains("serie c") || n.Contains("3. liga") || n.Contains("liga 3") || n.Contains("national")) return "Div 3";
+        if (n.Contains("championship") || n.Contains("division 2") || n.Contains("div 2") || n.Contains("divisie") || n.Contains("serie b") || n.Contains("la liga 2") || n.Contains("segunda") || n.Contains("ligue 2") || n.Contains("2. bundesliga") || n.Contains("super league 2") || n.Contains("liga 2") || n.Contains("first division") || n.Contains("1. division") || n.Contains("eerste") || n.Contains("challenger")) return "Div 2";
+        if (n.Contains("premier") || n.Contains("la liga") || n.Contains("primera") || n.Contains("serie a") || n.Contains("bundesliga") || n.Contains("ligue 1") || n.Contains("eredivisie") || n.Contains("primeira") || n.Contains("super league") || n.Contains("süper lig") || n.Contains("super lig") || n.Contains("pro league") || n.Contains("premiership") || n.Contains("ekstraklasa") || n.Contains("mls") || n.Contains("liga mx") || n.Contains("brasileir") || n.Contains("division 1") || n.Contains("div 1") || n.Contains("a-league")) return "Div 1";
+        return "Div 1";
+    }
 
     public static string GetColor(string name) =>
         BadgePalette[(int)(DeterministicRng.Hash(name) % (uint)BadgePalette.Length)];

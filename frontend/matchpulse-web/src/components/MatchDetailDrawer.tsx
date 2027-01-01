@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { fetchMatchCenter, simulateMatch } from "../api";
+import { fetchAiAnalysis, fetchMatchCenter, simulateMatch } from "../api";
 import { t } from "../i18n";
-import type { Lang, MatchCenterDto, MatchWithPredictionDto, PredictionDto } from "../types";
+import type { AiAnalysisDto, Lang, MatchCenterDto, MatchWithPredictionDto, PredictionDto } from "../types";
 import { CompBar, RadarChart, ScoreHeatmap, StrictnessGauge } from "./Charts";
 import { PitchLineups } from "./PitchLineups";
 
@@ -61,6 +61,8 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
   const [simLoading, setSimLoading] = useState(false);
   const [center, setCenter] = useState<MatchCenterDto | null>(null);
   const [centerLoading, setCenterLoading] = useState(false);
+  const [ai, setAi] = useState<AiAnalysisDto | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
   const [mcResult, setMcResult] = useState<{
     runs: number;
     homePct: number;
@@ -140,7 +142,18 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
     setRefW(100);
     setCenter(null);
     setMcResult(null);
+    setAi(null);
   }, [item, initialTab]);
+
+  async function runAiAnalysis(refresh = false) {
+    setAiLoading(true);
+    try {
+      const res = await fetchAiAnalysis(m.id, m.date, lang, refresh);
+      setAi(res);
+    } finally {
+      setAiLoading(false);
+    }
+  }
 
   useEffect(() => {
     if ((tab !== "live" && tab !== "lineups") || center || centerLoading) return;
@@ -433,6 +446,57 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                   </div>
                 ) : null;
               })()}
+
+              <div className="panel" style={{ borderColor: "rgba(16,185,129,0.28)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h4 className="panel-title" style={{ margin: 0, display: "flex", alignItems: "center", gap: 8 }}>
+                    <span>{lang === "el" ? "AI Analyst (Σκεπτικό & Απουσίες)" : "AI Analyst (Reasoning & Absences)"}</span>
+                    {ai && (
+                      <span
+                        className="source-tag live"
+                        style={
+                          ai.tag === "High Value"
+                            ? { background: "rgba(16,185,129,0.2)", color: "#34d399" }
+                            : ai.tag === "Trap Game"
+                              ? { background: "rgba(251,191,36,0.2)", color: "#fbbf24" }
+                              : ai.tag === "Skip"
+                                ? { background: "rgba(248,113,113,0.2)", color: "#f87171" }
+                                : undefined
+                        }
+                      >
+                        {ai.tag} • {ai.verdict}
+                      </span>
+                    )}
+                  </h4>
+                  <button className="ghost-btn btn-sm" onClick={() => void runAiAnalysis(Boolean(ai))} disabled={aiLoading}>
+                    {aiLoading
+                      ? (lang === "el" ? "Ανάλυση..." : "Analyzing...")
+                      : ai
+                        ? (lang === "el" ? "Ανανέωση" : "Refresh")
+                        : (lang === "el" ? "Τρέξε Ανάλυση" : "Run Analysis")}
+                  </button>
+                </div>
+                {ai && (
+                  <div style={{ marginTop: 10, fontSize: 12.5 }}>
+                    <div style={{ color: "var(--text-primary)", marginBottom: 8 }}>{ai.summary}</div>
+                    {ai.bullets.length > 0 && (
+                      <ul style={{ margin: "0 0 8px 18px", padding: 0, display: "grid", gap: 4, color: "var(--text-secondary)" }}>
+                        {ai.bullets.map((b, i) => <li key={i}>{b}</li>)}
+                      </ul>
+                    )}
+                    {ai.risks.length > 0 && (
+                      <div style={{ marginTop: 6, padding: "6px 10px", borderRadius: 8, background: "rgba(251,191,36,0.08)", border: "1px solid rgba(251,191,36,0.25)", color: "#fcd34d", fontSize: 12 }}>
+                        <strong>{lang === "el" ? "Κίνδυνοι:" : "Risks:"}</strong> {ai.risks.join(" • ")}
+                      </div>
+                    )}
+                    <div style={{ marginTop: 6, fontSize: 11, color: "var(--text-muted)" }}>
+                      {ai.mode === "gemini" ? "Gemini Flash" : (lang === "el" ? "Ανάλυση κανόνων & δεδομένων" : "Data & rules analyst")}
+                      {ai.confidenceAdjust !== 0 ? ` • Adj: ${ai.confidenceAdjust > 0 ? "+" : ""}${ai.confidenceAdjust}%` : ""}
+                      {ai.cached ? (lang === "el" ? " • από cache" : " • cached") : ""}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <div className="panel">
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
