@@ -27,6 +27,15 @@ public sealed record MatchCenterDto(
 
 public sealed record HitRateSportDto(string Sport, int Total, int Hits, double Pct);
 public sealed record CalibrationBucketDto(string Label, int Total, int Hits, double PredictedPct, double ActualPct, double DiffPct);
+public sealed record BacktestResultDto(
+    int Total,
+    int Hits,
+    double HitRatePct,
+    double FlatProfitUnits,
+    double RoiPct,
+    double AvgOdd
+);
+
 public sealed record HitRateDto(
     int TotalFinished,
     int BestPickHits,
@@ -566,6 +575,84 @@ public sealed partial class AnalyticsController(
         {
             LogStatsIssue("hitrate", ex.Message);
             return Ok(new HitRateDto(0, 0, 0, 0, 0, []));
+        }
+    }
+
+    [HttpGet("analytics/backtest")]
+    public async Task<ActionResult<BacktestResultDto>> RunBacktest(
+        [FromQuery] double minEv = 0,
+        [FromQuery] int minConf = 0,
+        [FromQuery] string sport = "all",
+        [FromQuery] bool div1Only = false,
+        CancellationToken ct = default)
+    {
+        if (db is null) return Ok(new BacktestResultDto(0, 0, 0, 0, 0, 0));
+
+        try
+        {
+            var rows = await db.DailySlates.AsNoTracking().OrderByDescending(x => x.UpdatedAt).Take(60).ToListAsync(ct);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            int total = 0, hits = 0;
+            double profit = 0, oddSum = 0;
+
+            foreach (var r in rows)
+            {
+                var slate = JsonSerializer.Deserialize<SlateResponseDto>(r.PayloadJson, JsonOpts);
+                if (slate?.Items is null) continue;
+                foreach (var it in slate.Items)
+                {
+                    if (it.Match.Status != "finished" || it.Match.Score is null) continue;
+                    if (!seen.Add(it.Match.Id)) continue;
+                    if (!string.Equals(sport, "all", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(it.Match.Sport, sport, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (div1Only && it.Match.Tier is not ("Div 1" or "UCL" or "UEL" or "UECL" or "NBA" or "EL")) continue;
+                    if (it.Prediction.BestPick.Confidence < minConf) continue;
+                    if (minEv > 0 && (it.MarketOdds?.BestValuePct ?? -999) < minEv) continue;
+
+                    var hg = it.Match.Score.Home;
+                    var ag = it.Match.Score.Away;
+                    var lbl = it.Prediction.BestPick.ShortLabel.ToUpperInvariant();
+                    var won = lbl.StartsWith("1X", StringComparison.Ordinal) ? (hg >= ag)
+                        : lbl.StartsWith("X2", StringComparison.Ordinal) ? (ag >= hg)
+                        : lbl.StartsWith('1') || lbl.StartsWith($"ML {it.Match.Home.ShortName.ToUpperInvariant()}", StringComparison.Ordinal) ? (hg > ag)
+                        : lbl.StartsWith('2') || lbl.StartsWith($"ML {it.Match.Away.ShortName.ToUpperInvariant()}", StringComparison.Ordinal) ? (ag > hg)
+                        : lbl.Contains("OVER 1.5", StringComparison.Ordinal) ? (hg + ag >= 2)
+                        : lbl.Contains("OVER 2.5", StringComparison.Ordinal) ? (hg + ag >= 3)
+                        : lbl.Contains("UNDER 2.5", StringComparison.Ordinal) ? (hg + ag <= 2)
+                        : lbl.Contains("U 3.5", StringComparison.Ordinal) || lbl.Contains("UNDER 3.5", StringComparison.Ordinal) ? (hg + ag <= 3)
+                        : lbl.Contains("2-3", StringComparison.Ordinal) ? (hg + ag is >= 2 and <= 3)
+                        : lbl.Contains("GG", StringComparison.Ordinal) ? (hg > 0 && ag > 0)
+                        : false;
+
+                    var odd = it.Prediction.BestPick.FairOdd;
+                    if (odd <= 1.01) odd = 1.5;
+                    total++;
+                    oddSum += odd;
+                    if (won)
+                    {
+                        hits++;
+                        profit += odd - 1.0;
+                    }
+                    else
+                    {
+                        profit -= 1.0;
+                    }
+                }
+            }
+
+            return Ok(new BacktestResultDto(
+                Total: total,
+                Hits: hits,
+                HitRatePct: total > 0 ? Math.Round((double)hits / total * 100, 1) : 0,
+                FlatProfitUnits: Math.Round(profit, 2),
+                RoiPct: total > 0 ? Math.Round((profit / total) * 100, 1) : 0,
+                AvgOdd: total > 0 ? Math.Round(oddSum / total, 2) : 0
+            ));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or Npgsql.NpgsqlException)
+        {
+            LogStatsIssue("backtest", ex.Message);
+            return Ok(new BacktestResultDto(0, 0, 0, 0, 0, 0));
         }
     }
 }

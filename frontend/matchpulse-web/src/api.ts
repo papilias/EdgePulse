@@ -1,4 +1,4 @@
-import type { AiAnalysisDto, HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
+import type { AiAnalysisDto, BacktestResultDto, HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
 
 const BASE = "/api";
 
@@ -78,4 +78,21 @@ export async function fetchAiAnalysis(
   });
   if (!res.ok) throw new Error(`AI Analysis ${res.status}`);
   return (await res.json()) as AiAnalysisDto;
+}
+
+export async function fetchBacktest(
+  minEv: number,
+  minConf: number,
+  sport: string,
+  div1Only: boolean
+): Promise<BacktestResultDto> {
+  const params = new URLSearchParams({
+    minEv: String(minEv),
+    minConf: String(minConf),
+    sport,
+    div1Only: String(div1Only)
+  });
+  const res = await fetch(`${BASE}/analytics/backtest?${params.toString()}`);
+  if (!res.ok) throw new Error(`Backtest ${res.status}`);
+  return (await res.json()) as BacktestResultDto;
 }

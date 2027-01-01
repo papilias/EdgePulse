@@ -12,6 +12,35 @@ function fmtDate(iso: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
+function computePressure(stats: { label: string; home: string; away: string }[]) {
+  const num = (v: string) => parseFloat(v.replace("%", "")) || 0;
+  const find = (re: RegExp) => stats.find((s) => re.test(s.label));
+  const shots = find(/total shots/i);
+  const sot = find(/shots on goal/i);
+  const corners = find(/corner/i);
+  const poss = find(/possession/i);
+  const dangerous = find(/dangerous/i);
+  if (!shots && !sot && !corners && !poss) return null;
+
+  const hRaw =
+    (sot ? num(sot.home) * 14 : 0) +
+    (shots ? num(shots.home) * 4 : 0) +
+    (corners ? num(corners.home) * 6 : 0) +
+    (dangerous ? num(dangerous.home) * 0.8 : 0) +
+    (poss ? num(poss.home) * 0.3 : 0);
+  const aRaw =
+    (sot ? num(sot.away) * 14 : 0) +
+    (shots ? num(shots.away) * 4 : 0) +
+    (corners ? num(corners.away) * 6 : 0) +
+    (dangerous ? num(dangerous.away) * 0.8 : 0) +
+    (poss ? num(poss.away) * 0.3 : 0);
+
+  const tot = Math.max(1, hRaw + aRaw);
+  const home = Math.max(0, Math.min(100, Math.round((hRaw / tot) * 100)));
+  const away = 100 - home;
+  return { home, away };
+}
+
 function buildInPlayTip(stats: { label: string; home: string; away: string }[], homeName: string, awayName: string, isEl: boolean): string | null {
   if (stats.length === 0) return null;
   const num = (v: string) => parseFloat(v.replace("%", "")) || 0;
@@ -299,6 +328,29 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                     </h4>
                     {center && center.teamStats.length > 0 ? (
                       <>
+                        {(() => {
+                          const pr = computePressure(center.teamStats);
+                          if (!pr) return null;
+                          const label =
+                            pr.home >= 60
+                              ? (lang === "el" ? `Έντονη πίεση ${m.home.shortName}` : `Heavy ${m.home.shortName} pressure`)
+                              : pr.away >= 60
+                                ? (lang === "el" ? `Έντονη πίεση ${m.away.shortName}` : `Heavy ${m.away.shortName} pressure`)
+                                : (lang === "el" ? "Ισορροπημένος ρυθμός" : "Balanced momentum");
+                          return (
+                            <div style={{ marginBottom: 12, padding: "10px 12px", borderRadius: 10, background: "rgba(15,23,42,0.7)", border: "1px solid rgba(16,185,129,0.22)" }}>
+                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, marginBottom: 6 }}>
+                                <strong>{m.home.shortName} {pr.home}</strong>
+                                <span style={{ color: "var(--primary-glow)", fontWeight: 600 }}>⚡ {label}</span>
+                                <strong>{pr.away} {m.away.shortName}</strong>
+                              </div>
+                              <div className="prob-bar" style={{ height: 8 }}>
+                                <div className="pb-home" style={{ width: `${pr.home}%` }} />
+                                <div className="pb-away" style={{ width: `${pr.away}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })()}
                         {(() => {
                           const tip = buildInPlayTip(center.teamStats, m.home.shortName, m.away.shortName, lang === "el");
                           return tip ? (

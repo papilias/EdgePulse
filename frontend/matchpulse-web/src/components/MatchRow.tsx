@@ -280,7 +280,11 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
               <span>{m.referee.name}</span>
             </div>
             <div className="ref-stats-line">
-              {isFb ? (
+              {m.referee.statsEstimated ? (
+                <span style={{ fontSize: 11, color: "var(--text-muted)", fontStyle: "italic" }}>
+                  {lang === "el" ? "Στατιστικά διαιτητή σε αναμονή" : "Referee stats pending"}
+                </span>
+              ) : isFb ? (
                 <>
                   <span className="card-chip"><span className="yc-icon" />{m.referee.yellowPerGame}</span>
                   <span className="card-chip"><span className="rc-icon" />{m.referee.redPerGame}</span>
@@ -293,7 +297,7 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
                   <span className="card-chip">{m.referee.totalPointsImpact >= 0 ? "+" : ""}{m.referee.totalPointsImpact} pts</span>
                 </>
               )}
-              {p.refAlert && <span className="ref-alert-tag">{alertLabel[p.refAlert] ?? p.refAlert}</span>}
+              {!m.referee.statsEstimated && p.refAlert && <span className="ref-alert-tag">{alertLabel[p.refAlert] ?? p.refAlert}</span>}
             </div>
           </>
         )}

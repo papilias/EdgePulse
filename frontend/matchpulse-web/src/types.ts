@@ -82,6 +82,15 @@ export interface HitRateDto {
   calibration?: CalibrationBucketDto[];
 }
 
+export interface BacktestResultDto {
+  total: number;
+  hits: number;
+  hitRatePct: number;
+  flatProfitUnits: number;
+  roiPct: number;
+  avgOdd: number;
+}
+
 export interface ScoreDto {
   home: number;
   away: number;
