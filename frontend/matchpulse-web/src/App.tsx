@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchSlate } from "./api";
+import { fetchDailyBriefing, fetchSlate } from "./api";
 import { CountryFlag } from "./components/CountryFlag";
 import { FunBetsView } from "./components/FunBetsView";
 import { MatchDetailDrawer } from "./components/MatchDetailDrawer";
@@ -35,6 +35,18 @@ export default function App() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [favOnly, setFavOnly] = useState(false);
   const [onlyWithStats, setOnlyWithStats] = useState(false);
+  const [briefing, setBriefing] = useState<{ mode: string; headline: string; bullets: string[]; cached?: boolean } | null>(null);
+  const [briefingLoading, setBriefingLoading] = useState(false);
+
+  async function loadBriefing(refresh = false) {
+    setBriefingLoading(true);
+    try {
+      const res = await fetchDailyBriefing(date, lang, refresh);
+      setBriefing(res);
+    } finally {
+      setBriefingLoading(false);
+    }
+  }
   const [favLeagues, setFavLeagues] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem("edgepulse_fav_leagues");
@@ -512,6 +524,28 @@ export default function App() {
         ) : filtered.length === 0 ? (
           <div className="empty-state">{t(lang, "noMatches")}</div>
         ) : tab === "picks" ? (
+          <>
+          <div className="panel" style={{ marginBottom: 14, borderColor: "rgba(16,185,129,0.28)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <h4 className="panel-title" style={{ margin: 0 }}>
+                <span>{lang === "el" ? "AI Ημερήσιο Briefing (Gemini Flash)" : "AI Daily Briefing (Gemini Flash)"}</span>
+              </h4>
+              <button className="ghost-btn btn-sm" onClick={() => void loadBriefing(Boolean(briefing))} disabled={briefingLoading}>
+                {briefingLoading ? (lang === "el" ? "Ανάλυση..." : "Loading...") : briefing ? (lang === "el" ? "Ανανέωση" : "Refresh") : (lang === "el" ? "Δημιουργία Briefing" : "Generate Briefing")}
+              </button>
+            </div>
+            {briefing && (
+              <div style={{ marginTop: 10, fontSize: 12.5 }}>
+                <div style={{ fontWeight: 600, color: "var(--primary-glow)", marginBottom: 6 }}>{briefing.headline}</div>
+                <ul style={{ margin: "0 0 4px 18px", padding: 0, display: "grid", gap: 4, color: "var(--text-secondary)" }}>
+                  {briefing.bullets.map((b, i) => <li key={i}>{b}</li>)}
+                </ul>
+                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
+                  {briefing.mode === "gemini" ? "Gemini Flash" : (lang === "el" ? "Ανάλυση κανόνων & αγοράς" : "Model & market rules")}{briefing.cached ? " • cached" : ""}
+                </div>
+              </div>
+            )}
+          </div>
           <div className="cards-grid">
             {[...filtered]
               .filter((x) => x.match.sport !== "football" || (x.match.home.last5?.length ?? 0) > 0 || (x.match.away.last5?.length ?? 0) > 0 || Boolean(x.marketOdds))
@@ -528,6 +562,7 @@ export default function App() {
                 </div>
               ))}
           </div>
+          </>
         ) : tab === "referees" ? (
           <div className="cards-grid">
             {[...filtered]

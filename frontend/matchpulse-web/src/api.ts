@@ -121,3 +121,10 @@ export async function fetchEloData(): Promise<EloDataDto> {
   if (!res.ok) throw new Error(`Elo ${res.status}`);
   return (await res.json()) as EloDataDto;
 }
+
+export async function fetchDailyBriefing(date: string, lang: Lang, refresh = false): Promise<{ mode: string; headline: string; bullets: string[]; cached?: boolean }> {
+  const params = new URLSearchParams({ date, lang, refresh: String(refresh) });
+  const res = await fetch(`${BASE}/analytics/briefing?${params.toString()}`);
+  if (!res.ok) throw new Error(`Briefing ${res.status}`);
+  return (await res.json()) as { mode: string; headline: string; bullets: string[]; cached?: boolean };
+}
