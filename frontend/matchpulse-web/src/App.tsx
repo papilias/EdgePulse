@@ -500,11 +500,12 @@ export default function App() {
         ) : tab === "picks" ? (
           <div className="cards-grid">
             {[...filtered]
+              .filter((x) => x.match.sport !== "football" || (x.match.home.last5?.length ?? 0) > 0 || (x.match.away.last5?.length ?? 0) > 0 || Boolean(x.marketOdds))
               .sort((a, b) => b.prediction.bestPick.confidence - a.prediction.bestPick.confidence)
               .map((entry) => (
                 <div key={entry.match.id} className="pick-card scroll-reveal" onClick={() => { setActiveId(entry.match.id); setDrawerTab("predictions"); }}>
                   <div className="pick-card-top">
-                    <span className={`sport-chip chip-${entry.match.sport}`}>{entry.match.flag} {entry.match.league}</span>
+                    <span className={`sport-chip chip-${entry.match.sport}`}><CountryFlag country={entry.match.country} fallback={entry.match.flag} /> {entry.match.league}</span>
                     <span className="pick-conf">{entry.prediction.bestPick.confidence}% • @{entry.prediction.bestPick.fairOdd.toFixed(2)}</span>
                   </div>
                   <div className="pick-card-match">{entry.match.home.name} vs {entry.match.away.name}</div>
