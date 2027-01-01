@@ -153,6 +153,9 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
             {(() => {
               const alerts: { label: string; style: React.CSSProperties }[] = [];
               const hasReal = !isFb || (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || Boolean(item.marketOdds);
+              if (item.marketOdds && (item.marketOdds.sharpEdgePct ?? 0) >= 1.5 && (item.marketOdds.bestValuePct ?? 0) > 0 && p.bestPick.confidence >= 60) {
+                alerts.unshift({ label: "🏆 GOLD PICK", style: { background: "rgba(250,204,21,0.22)", color: "#fde047", borderColor: "rgba(250,204,21,0.55)" } });
+              }
               if (p.refAlert && !m.referee.statsEstimated) {
                 alerts.push({ label: alertLabel[p.refAlert] ?? "ALERT", style: { background: "rgba(245,158,11,0.18)", color: "#fbbf24", borderColor: "rgba(245,158,11,0.45)" } });
               }

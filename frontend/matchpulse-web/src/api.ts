@@ -1,4 +1,4 @@
-import type { AiAnalysisDto, BacktestResultDto, BetsResponseDto, EloDataDto, HitRateDto, Lang, MatchCenterDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
+import type { AiAnalysisDto, BacktestResultDto, BetsResponseDto, EloDataDto, HitRateDto, Lang, MatchCenterDto, PerformanceDataDto, PredictionDto, ProviderSettings, SlateResponseDto } from "./types";
 
 const BASE = "/api";
 
@@ -127,4 +127,10 @@ export async function fetchDailyBriefing(date: string, lang: Lang, refresh = fal
   const res = await fetch(`${BASE}/analytics/briefing?${params.toString()}`);
   if (!res.ok) throw new Error(`Briefing ${res.status}`);
   return (await res.json()) as { mode: string; headline: string; bullets: string[]; cached?: boolean };
+}
+
+export async function fetchPerformanceData(): Promise<PerformanceDataDto> {
+  const res = await fetch(`${BASE}/analytics/performance`);
+  if (!res.ok) throw new Error(`Perf ${res.status}`);
+  return (await res.json()) as PerformanceDataDto;
 }

@@ -391,8 +391,39 @@ export async function GET(request: Request) {
     return String(a.time).localeCompare(String(b.time));
   });
 
+  // Preload learned Elo ratings, league baselines, and auto-calibrated model weights from Neon DB
+  const eloMap = new Map<string, number>();
+  const baselineMap = new Map<string, number>();
+  const weightMap = new Map<string, { homeAdv: number; formWeight: number; o25Bias: number; bttsBias: number }>();
+  if (sql) {
+    try {
+      const [elos, baselines, weights] = await Promise.all([
+        sql`SELECT "Key","Elo" FROM team_elo`,
+        sql`SELECT "Key","AvgTotal" FROM league_baselines WHERE "Games" >= 5`,
+        sql`SELECT "Sport","HomeAdv","FormWeight","O25Bias","BttsBias" FROM model_weights`
+      ]);
+      for (const e of elos) eloMap.set(String(e.Key), Number(e.Elo));
+      for (const b of baselines) baselineMap.set(String(b.Key), Number(b.AvgTotal));
+      for (const w of weights) {
+        weightMap.set(String(w.Sport), {
+          homeAdv: Number(w.HomeAdv), formWeight: Number(w.FormWeight),
+          o25Bias: Number(w.O25Bias), bttsBias: Number(w.BttsBias)
+        });
+      }
+    } catch { /* tables may not exist on very first run */ }
+  }
+
   const items = sorted.map((m) => {
-    const pred = computePrediction(m, 65, 1.12, 100, lang);
+    const w = weightMap.get(m.sport);
+    const hElo = eloMap.get(`${m.sport}|${m.home.name}`);
+    const aElo = eloMap.get(`${m.sport}|${m.away.name}`);
+    const priors = {
+      o25Bias: w?.o25Bias ?? 0,
+      bttsBias: w?.bttsBias ?? 0,
+      leagueAvgGoals: m.sport === "football" ? baselineMap.get(`football|${m.league}`) : undefined,
+      eloDiff: hElo !== undefined && aElo !== undefined ? hElo - aElo : undefined
+    };
+    const pred = computePrediction(m, w?.formWeight ?? 65, w?.homeAdv ?? 1.12, 100, lang, priors);
     const mOdds = matchOdds(m, pred, oddsRes.events);
     return { match: m, prediction: pred, marketOdds: mOdds };
   });

@@ -1,0 +1,26 @@
+name: EdgePulse Weekly Auto-Calibration
+
+on:
+  schedule:
+    # Runs every Sunday at 01:00 UTC (03:00 Athens winter / 04:00 summer)
+    - cron: "0 1 * * 0"
+  workflow_dispatch:
+
+jobs:
+  calibrate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Recalibrate model weights from settled results
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_BYPASS_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET secret is not set. Skipping."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "x-vercel-protection-bypass: $VERCEL_BYPASS_SECRET" \
+            "https://edgepulse-tau.vercel.app/api/cron/calibrate"
+          echo ""

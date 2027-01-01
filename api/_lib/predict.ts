@@ -22,21 +22,30 @@ function normCdf(z: number): number {
 
 const fairOdd = (prob: number) => (prob <= 0.01 ? 25 : r2(clamp(1 / prob, 1.05, 25)));
 
-export function computePrediction(m: any, formWeight = 65, homeAdv = 1.12, refWeight = 100, lang = "el") {
+export interface PredictPriors {
+  o25Bias?: number;
+  bttsBias?: number;
+  leagueAvgGoals?: number;
+  eloDiff?: number;
+}
+
+export function computePrediction(m: any, formWeight = 65, homeAdv = 1.12, refWeight = 100, lang = "el", priors?: PredictPriors) {
   const fw = clamp(formWeight, 0, 100) / 100;
   const ha = clamp(homeAdv, 1, 1.25);
   const rw = clamp(refWeight, 0, 150) / 100;
   const isEl = lang.toLowerCase() !== "en";
   return m.sport === "football"
-    ? computeFootball(m, fw, ha, rw, isEl)
+    ? computeFootball(m, fw, ha, rw, isEl, priors)
     : computeBasketball(m, fw, ha, rw, isEl);
 }
 
-function computeFootball(m: any, formW: number, homeMult: number, refW: number, isEl: boolean) {
+function computeFootball(m: any, formW: number, homeMult: number, refW: number, isEl: boolean, priors?: PredictPriors) {
   const h = m.home, a = m.away, r = m.referee;
-  const strDiff = (h.strength - a.strength) / 22;
-  const baseHomeXg = clamp(1.42 + strDiff * 0.55, 0.55, 3.1);
-  const baseAwayXg = clamp(1.18 - strDiff * 0.45, 0.45, 2.7);
+  const eloAdj = priors?.eloDiff ? clamp(priors.eloDiff / 160, -1.2, 1.2) : 0;
+  const strDiff = (h.strength - a.strength) / 22 + eloAdj;
+  const leagueScale = priors?.leagueAvgGoals && priors.leagueAvgGoals > 1.2 ? clamp(priors.leagueAvgGoals / 2.6, 0.78, 1.28) : 1;
+  const baseHomeXg = clamp((1.42 + strDiff * 0.55) * leagueScale, 0.55, 3.1);
+  const baseAwayXg = clamp((1.18 - strDiff * 0.45) * leagueScale, 0.45, 2.7);
   const refIsReal = !r.isEstimated && !r.statsEstimated;
   const hXgFor = h.xgForAvg > 0 ? h.xgForAvg : h.goalsForAvg;
   const aXgFor = a.xgForAvg > 0 ? a.xgForAvg : a.goalsForAvg;
@@ -85,6 +94,11 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
       if (i > 0 && j > 0) pBtts += p;
     }
   }
+
+  const o25Adj = priors?.o25Bias ?? 0;
+  const bttsAdj = priors?.bttsBias ?? 0;
+  pO25 = clamp(pO25 + o25Adj, 0.08, 0.92);
+  pBtts = clamp(pBtts + bttsAdj, 0.08, 0.92);
 
   const topScores = scores.sort((x, y) => y.p - x.p).slice(0, 5);
   const hasRealCorners = h.cornersForAvg > 0 && a.cornersForAvg > 0;

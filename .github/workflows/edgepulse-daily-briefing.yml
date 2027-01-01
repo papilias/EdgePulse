@@ -1,0 +1,21 @@
+name: EdgePulse Pre-Match AI Briefing
+
+on:
+  schedule:
+    # Runs daily at 10:00 UTC (12:00 Athens winter / 13:00 summer) to warm up Gemini Flash briefing
+    - cron: "0 10 * * *"
+  workflow_dispatch:
+
+jobs:
+  briefing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Warm up daily AI briefing cache
+        env:
+          VERCEL_BYPASS_SECRET: ${{ secrets.VERCEL_BYPASS_SECRET }}
+        run: |
+          DATE_STR=$(TZ="Europe/Athens" date +%F)
+          curl --fail --silent --show-error --max-time 30 \
+            -H "x-vercel-protection-bypass: $VERCEL_BYPASS_SECRET" \
+            "https://edgepulse-tau.vercel.app/api/analytics/briefing?date=${DATE_STR}&lang=el&refresh=true"
+          echo ""

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { deleteBet, fetchBacktest, fetchBets, fetchEloData, fetchHitRate } from "../api";
-import type { BacktestResultDto, BetsResponseDto, EloDataDto, HitRateDto, Lang } from "../types";
+import { deleteBet, fetchBacktest, fetchBets, fetchEloData, fetchHitRate, fetchPerformanceData } from "../api";
+import type { BacktestResultDto, BetsResponseDto, EloDataDto, HitRateDto, Lang, PerformanceDataDto } from "../types";
 
 export function ProfitSimulator({ lang }: { lang: Lang }) {
   const isEl = lang === "el";
   const [hitRate, setHitRate] = useState<HitRateDto | null>(null);
   const [betsData, setBetsData] = useState<BetsResponseDto | null>(null);
   const [eloData, setEloData] = useState<EloDataDto | null>(null);
+  const [perfData, setPerfData] = useState<PerformanceDataDto | null>(null);
   const [btEv, setBtEv] = useState(0);
   const [btConf, setBtConf] = useState(55);
   const [btSport, setBtSport] = useState("all");
@@ -18,6 +19,7 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
     void fetchHitRate().then(setHitRate).catch(() => setHitRate(null));
     void fetchBets().then(setBetsData).catch(() => setBetsData(null));
     void fetchEloData().then(setEloData).catch(() => setEloData(null));
+    void fetchPerformanceData().then(setPerfData).catch(() => setPerfData(null));
     void runBt(0, 55, "all", false);
   }, []);
 
@@ -230,6 +232,73 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {perfData && (perfData.alertsPerf.length > 0 || perfData.modelWeights.length > 0 || perfData.equityCurve.length > 0) && (
+        <div className="cards-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
+          {perfData.alertsPerf.length > 0 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "Απόδοση Alerts (ROI ανά σήμα)" : "Alerts Performance (ROI)"}</span></h4>
+              <table className="data-table">
+                <thead><tr><th>Alert</th><th>Hits</th><th>Hit%</th><th>ROI%</th></tr></thead>
+                <tbody>
+                  {perfData.alertsPerf.map((a) => (
+                    <tr key={a.alertType}>
+                      <td><strong>{a.alertType}</strong></td>
+                      <td>{a.hits}/{a.total}</td>
+                      <td>{a.hitRatePct}%</td>
+                      <td style={{ color: a.roiPct >= 0 ? "#34d399" : "#f87171" }}><strong>{a.roiPct >= 0 ? "+" : ""}{a.roiPct}%</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {perfData.modelWeights.length > 0 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "Auto-Calibrated Weights" : "Auto-Calibrated Weights"}</span></h4>
+              <table className="data-table">
+                <thead><tr><th>Sport</th><th>HomeAdv</th><th>O2.5 Bias</th><th>BTTS Bias</th><th>N</th></tr></thead>
+                <tbody>
+                  {perfData.modelWeights.map((w) => (
+                    <tr key={w.sport}>
+                      <td><strong>{w.sport}</strong></td>
+                      <td>{w.homeAdv.toFixed(3)}</td>
+                      <td>{w.o25Bias >= 0 ? "+" : ""}{w.o25Bias.toFixed(3)}</td>
+                      <td>{w.bttsBias >= 0 ? "+" : ""}{w.bttsBias.toFixed(3)}</td>
+                      <td>{w.sampleSize}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {perfData.equityCurve.length > 1 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "Equity / Bankroll Curve" : "Equity / Bankroll Curve"}</span></h4>
+              <svg viewBox="0 0 300 90" style={{ width: "100%", height: 90 }}>
+                {(() => {
+                  const vals = perfData.equityCurve.map((p) => p.betProfit);
+                  const min = Math.min(0, ...vals);
+                  const max = Math.max(1, ...vals);
+                  const span = Math.max(1, max - min);
+                  const pts = vals.map((v, i) => {
+                    const x = (i / Math.max(1, vals.length - 1)) * 288 + 6;
+                    const y = 80 - ((v - min) / span) * 68;
+                    return `${x},${y}`;
+                  }).join(" ");
+                  const zeroY = 80 - ((0 - min) / span) * 68;
+                  return (
+                    <>
+                      <line x1="6" x2="294" y1={zeroY} y2={zeroY} stroke="rgba(148,163,184,0.3)" strokeDasharray="3 3" />
+                      <polyline fill="none" stroke="#34d399" strokeWidth="2.5" points={pts} />
+                    </>
+                  );
+                })()}
+              </svg>
             </div>
           )}
         </div>

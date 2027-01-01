@@ -122,6 +122,12 @@ export interface EloDataDto {
   leagueBaselines: { sport: string; league: string; games: number; avgTotal: number; over25Pct: number; bttsPct: number }[];
 }
 
+export interface PerformanceDataDto {
+  modelWeights: { sport: string; homeAdv: number; formWeight: number; o25Bias: number; bttsBias: number; sampleSize: number }[];
+  alertsPerf: { alertType: string; total: number; hits: number; hitRatePct: number; flatProfitUnits: number; roiPct: number }[];
+  equityCurve: { date: string; matches: number; hitRatePct: number; betProfit: number; roiPct: number }[];
+}
+
 export interface ScoreDto {
   home: number;
   away: number;
