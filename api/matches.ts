@@ -87,6 +87,26 @@ async function fetchJsonSafe(url: string, headers?: Record<string, string>) {
   }
 }
 
+function inferTier(leagueName: string): string {
+  const n = (leagueName ?? "").toLowerCase();
+  if (n.includes("champions league") && !n.includes("women")) return "UCL";
+  if (n.includes("europa league")) return "UEL";
+  if (n.includes("conference league")) return "UECL";
+  if (n.includes("women") || n.includes("femin") || n.includes("femen")) return "Women";
+  if (n.includes("u19") || n.includes("u20") || n.includes("u21") || n.includes("u23") || n.includes("youth") || n.includes("reserve")) return "Youth";
+  if (n.includes("friendly") || n.includes("friendlies")) return "Friendly";
+  if (n.includes("cup") || n.includes("copa") || n.includes("taça") || n.includes("taca") || n.includes("coupe") || n.includes("pokal") || n.includes("coppa")) return "Cup";
+  if (n.includes("league four") || n.includes("div 4") || n.includes("division 4") || n.includes("4.")) return "Div 4";
+  if (n.includes("league one") || n.includes("div 3") || n.includes("division 3") || n.includes("serie c") || n.includes("3. liga")) return "Div 3";
+  if (n.includes("championship") || n.includes("division 2") || n.includes("div 2") || n.includes("divisie") || n.includes("serie b") || n.includes("la liga 2") || n.includes("segunda") || n.includes("ligue 2") || n.includes("2. bundesliga") || n.includes("super league 2") || n.includes("first division") || n.includes("eerste")) return "Div 2";
+  return "Div 1";
+}
+
+function getFlag(country: string): string {
+  if (!country) return "🌐";
+  return FLAGS[country] ?? FLAGS[country.replace(/-/g, " ")] ?? "🌐";
+}
+
 async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType<typeof getSql>) {
   const t0 = Date.now();
   const headers = { "x-apisports-key": apiKey };
@@ -164,9 +184,11 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
     const awayName = teams.away?.name ?? "Away";
     const refName = typeof fix.referee === "string" && fix.referee.trim() ? fix.referee.trim() : "Referee TBA";
 
+    const leagueName = league.name ?? "Football";
+    const cleanCountry = String(country).replace(/-/g, " ");
     matches.push({
-      id: `apifb-${fix.id}`, sport: "football", league: league.name ?? "Football",
-      leagueSlug: `apifb.${league.id ?? 0}`, country, flag: FLAGS[country] ?? "🌐", tier: "League",
+      id: `apifb-${fix.id}`, sport: "football", league: leagueName,
+      leagueSlug: `apifb.${league.id ?? 0}`, country: cleanCountry, flag: getFlag(country), tier: inferTier(leagueName),
       date: dateStr, time: toAthensTime(fix.date), status, minute, score,
       venue: fix.venue?.name ?? `${homeName} Stadium`,
       home: { ...(await resolveTeam(Number(teams.home?.id ?? 0), homeName)), logoUrl: teams.home?.logo ?? undefined },
@@ -237,8 +259,8 @@ async function fetchEspnNba(dateStr: string) {
       status, minute: status === "live" ? (ev.status?.displayClock || "LIVE") : null,
       score: status !== "upcoming" ? { home: Number(hEl.score ?? 0), away: Number(aEl.score ?? 0) } : null,
       venue: comp.venue?.fullName ?? `${hEl.team?.displayName} Arena`,
-      home: mkTeam(hEl.team?.displayName ?? "Home", hRec.eff),
-      away: mkTeam(aEl.team?.displayName ?? "Away", aRec.eff),
+      home: { ...mkTeam(hEl.team?.displayName ?? "Home", hRec.eff), logoUrl: hEl.team?.logo ?? undefined },
+      away: { ...mkTeam(aEl.team?.displayName ?? "Away", aRec.eff), logoUrl: aEl.team?.logo ?? undefined },
       referee: defaultBasketballRef("NBA Crew TBA", "USA", "nba"),
       h2h: [],
       origin: { mode: "LIVE", fixtureSource: "ESPN NBA", statsSource: `Real Records (${hRec.sum} vs ${aRec.sum})`, refereeSource: "Crew TBA" }
@@ -260,7 +282,7 @@ async function fetchEuroLeague(dateStr: string) {
   const buildTeam = (name: string) => {
     const games = playedBefore.filter((g) => g.local?.club?.name === name || g.road?.club?.name === name);
     if (games.length === 0) {
-      return { name, shortName: abbr(name), color: colorFor(name), strength: 80, form: ["W", "L", "W", "L", "W"], foulsAvg: 20.5, ppg: 80, oppPpg: 80, ortg: 112.7, drtg: 112.7, netRtg: 0, pace: 71, restDays: 3, isB2B: false, overRatePct: 50, last5: [] };
+      return { name, shortName: abbr(name), color: colorFor(name), strength: 80, form: [] as string[], foulsAvg: 20.5, ppg: 80, oppPpg: 80, ortg: 112.7, drtg: 112.7, netRtg: 0, pace: 71, restDays: 3, isB2B: false, overRatePct: 50, last5: [] };
     }
     let wins = 0, pf = 0, pa = 0;
     for (const g of games) {
@@ -310,7 +332,8 @@ async function fetchEuroLeague(dateStr: string) {
       status: g.played ? "finished" : "upcoming", minute: null,
       score: g.played && g.local?.score > 0 ? { home: g.local.score, away: g.road.score } : null,
       venue: g.venue?.name ?? `${homeName} Arena`,
-      home: buildTeam(homeName), away: buildTeam(awayName),
+      home: { ...buildTeam(homeName), logoUrl: g.local?.club?.images?.crest ?? undefined },
+      away: { ...buildTeam(awayName), logoUrl: g.road?.club?.images?.crest ?? undefined },
       referee: defaultBasketballRef(refs[0] ?? "EuroLeague Crew TBA", "Europe", "euroleague"),
       h2h,
       origin: { mode: "LIVE", fixtureSource: `EuroLeague API v2 (${season})`, statsSource: "Real Last-5 & Season Results", refereeSource: refs.length > 0 ? "EuroLeague API" : "Crew TBA" }
