@@ -278,10 +278,10 @@ export default function App() {
         <div className="topbar-left">
           <div className="brand">
             <img
-              src="/favicon.webp"
+              src="/favicon.png"
               alt="EdgePulse"
               className="brand-mark"
-              style={{ objectFit: "cover", background: "transparent", padding: 0 }}
+              style={{ objectFit: "contain", background: "transparent", padding: 0 }}
             />
             <div className="brand-text">
               <span className="brand-name">Edge<span className="brand-accent pulse-word">Pulse</span></span>
