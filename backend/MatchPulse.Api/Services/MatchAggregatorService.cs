@@ -264,7 +264,8 @@ public sealed partial class MatchAggregatorService(
             {
                 var start = new DateTimeOffset(nowLocal.Date.Add(t.ToTimeSpan()), nowLocal.Offset);
                 var diffMin = (start - nowLocal).TotalMinutes;
-                if (diffMin >= -15 && diffMin <= 120) return 10; // 10m before kickoff
+                if (diffMin >= -180 && diffMin <= 30) return 5; // 5m near kickoff / closing-line CLV / stale upcoming
+                if (diffMin > 30 && diffMin <= 120) return 10; // 10m before kickoff
             }
         }
         return 30;

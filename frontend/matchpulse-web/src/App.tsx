@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchSlate } from "./api";
+import { CountryFlag } from "./components/CountryFlag";
 import { FunBetsView } from "./components/FunBetsView";
 import { MatchDetailDrawer } from "./components/MatchDetailDrawer";
 import { MatchRow } from "./components/MatchRow";
@@ -229,7 +230,7 @@ export default function App() {
       if (n.includes("eredivisie")) return 10 + dataBonus * 0.1;
       if (n.includes("primeira liga") || n.includes("taça de portugal") || n.includes("taca de portugal")) return 11 + dataBonus * 0.1;
       if (n.includes("süper lig") || n.includes("super lig")) return 12 + dataBonus * 0.1;
-      if (n.includes("championship") && n.includes("england")) return 14 + dataBonus * 0.2;
+      if (n.includes("championship") && n.includes("england")) return 30 + dataBonus * 0.2;
       if (n.includes("premiership") && n.includes("scotland")) return 15 + dataBonus * 0.2;
       if (n.includes("pro league") && n.includes("belgium")) return 16 + dataBonus * 0.2;
       if (n.includes("pro league") && n.includes("saudi")) return 18 + dataBonus * 0.2;
@@ -256,7 +257,10 @@ export default function App() {
   const fbCount = items.filter((x) => x.match.sport === "football").length;
   const nbaCount = items.filter((x) => x.match.sport === "nba").length;
   const elCount = items.filter((x) => x.match.sport === "euroleague").length;
-  const picksCount = items.filter((x) => x.prediction.bestPick.confidence >= 70).length;
+  const picksCount = items.filter((x) => {
+    const hasReal = x.match.sport !== "football" || (x.match.home.last5?.length ?? 0) > 0 || (x.match.away.last5?.length ?? 0) > 0 || Boolean(x.marketOdds);
+    return hasReal && x.prediction.bestPick.confidence >= 70;
+  }).length;
 
   function toggleSlip(entry: MatchWithPredictionDto) {
     setSlip((prev) =>
@@ -458,6 +462,20 @@ export default function App() {
             >
               ★ {lang === "el" ? "Αγαπημένες" : "Favorites"} ({favLeagues.length})
             </button>
+            <button
+              className="ghost-btn btn-sm"
+              onClick={() => setCollapsed(new Set())}
+              title={lang === "el" ? "Ανάπτυξη όλων" : "Expand all"}
+            >
+              {lang === "el" ? "Ανάπτυξη όλων" : "Expand All"}
+            </button>
+            <button
+              className="ghost-btn btn-sm"
+              onClick={() => setCollapsed(new Set(groups.map(([k]) => k)))}
+              title={lang === "el" ? "Σύμπτυξη όλων" : "Collapse all"}
+            >
+              {lang === "el" ? "Σύμπτυξη όλων" : "Collapse All"}
+            </button>
             <button className="ghost-btn btn-sm" onClick={() => { setCountry("all"); setLeague("all"); setStatus("all"); setMarket("all"); setSort("time"); setSearch(""); setFavOnly(false); }}>
               {t(lang, "resetFilters")}
             </button>
@@ -543,7 +561,7 @@ export default function App() {
                       {favLeagues.includes(key) ? "★" : "☆"}
                     </button>
                     <span className={`sport-chip chip-${m.sport}`}>{m.sport}</span>
-                    <span className="league-flag">{m.flag}</span>
+                    <span className="league-flag"><CountryFlag country={m.country} fallback={m.flag} /></span>
                     <span className="league-name">{m.league}</span>
                     <span className="league-country">• {m.country}</span>
                     <span className="league-tier">{m.tier}</span>

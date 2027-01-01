@@ -157,7 +157,7 @@ public sealed class PredictionEngine
             new("winner", $"2 ({a.Name})", $"2 • {a.ShortName}", pAway, pAway, isEl ? $"Ισχυρό εκτός xG ({R2(lamA)} vs {R2(lamH)})" : $"Strong away xG ({R2(lamA)} vs {R2(lamH)})"),
             new("winner", isEl ? "1X (Διπλή Ευκαιρία)" : "1X (Double Chance)", "1X", pHome + pDraw, pHome + pDraw - 0.30, isEl ? "Χαμηλό ρίσκο βάσει φόρμας γηπεδούχου" : "Low risk based on home form"),
             new("winner", isEl ? "X2 (Διπλή Ευκαιρία)" : "X2 (Double Chance)", "X2", pAway + pDraw, pAway + pDraw - 0.30, isEl ? "Χαμηλό ρίσκο βάσει φόρμας φιλοξενούμενου" : "Low risk based on away form"),
-            new("totals", "Over 1.5 Goals", "Over 1.5", pO15, pO15 - 0.18, isEl ? $"Υψηλή συχνότητα ≥2 γκολ (xG {R2(lamH + lamA)})" : $"High ≥2 goal frequency (xG {R2(lamH + lamA)})"),
+            new("totals", "Over 1.5 Goals", "Over 1.5", pO15, pO15 - 0.22, isEl ? $"Υψηλή συχνότητα ≥2 γκολ (xG {R2(lamH + lamA)})" : $"High ≥2 goal frequency (xG {R2(lamH + lamA)})"),
             new("totals", "Over 2.5 Goals", "Over 2.5", pO25, pO25, isEl ? $"Συνολικό xG {R2(lamH + lamA)}" : $"Combined xG {R2(lamH + lamA)}"),
             new("totals", "Under 2.5 Goals", "Under 2.5", 1 - pO25, 1 - pO25, isEl ? $"Σφιχτές άμυνες (xG {R2(lamH + lamA)})" : $"Tight defenses (xG {R2(lamH + lamA)})"),
             new("btts", isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", "GG", pBtts, pBtts, isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede"),
