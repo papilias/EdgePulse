@@ -117,6 +117,8 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
   let teamFetches = 0;
   let espnScheduleUsed = 0;
   const maxEspnSchedule = 40;
+  let sdbFetches = 0;
+  const maxSdbFetches = 12;
 
   // 1. Preload ALL cached football teams from Neon DB (free, instant, any provider)
   const cachedByName = new Map<string, any>();
@@ -276,6 +278,58 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
         return built;
       }
     }
+    // Free fallback: TheSportsDB (covers Saudi Pro League, South America, etc. — 0 API-Football quota)
+    if (sdbFetches < maxSdbFetches) {
+      sdbFetches++;
+      const cleanName = teamName.replace(/\b(Saudi|FC|AFC|SC|CF|Jeddah)\b/gi, "").replace(/\s+/g, " ").trim() || teamName;
+      const sDoc = await fetchJsonSafe(`https://www.thesportsdb.com/api/v1/json/3/searchteams.php?t=${encodeURIComponent(cleanName)}`);
+      const sdbId = sDoc?.teams?.[0]?.idTeam ? String(sDoc.teams[0].idTeam) : "";
+      if (sdbId) {
+        const eDoc = await fetchJsonSafe(`https://www.thesportsdb.com/api/v1/json/3/eventslast.php?id=${encodeURIComponent(sdbId)}`);
+        const evs: any[] = Array.isArray(eDoc?.results) ? eDoc.results.slice(0, 5) : [];
+        if (evs.length > 0) {
+          let gfSum = 0, gaSum = 0, pts = 0, o25 = 0, btts = 0, cs = 0;
+          const form: string[] = [];
+          const last5: any[] = [];
+          for (const ev of evs) {
+            const hg = Number(ev.intHomeScore), ag = Number(ev.intAwayScore);
+            if (!Number.isFinite(hg) || !Number.isFinite(ag)) continue;
+            const hName = String(ev.strHomeTeam ?? ""), aName = String(ev.strAwayTeam ?? "");
+            const isH = hName.toLowerCase().includes(cleanName.toLowerCase()) || cleanName.toLowerCase().includes(hName.toLowerCase());
+            const gf = isH ? hg : ag, ga = isH ? ag : hg;
+            const res = gf > ga ? "W" : gf === ga ? "D" : "L";
+            form.push(res);
+            pts += res === "W" ? 3 : res === "D" ? 1 : 0;
+            gfSum += gf; gaSum += ga;
+            if (gf + ga >= 3) o25++;
+            if (gf > 0 && ga > 0) btts++;
+            if (ga === 0) cs++;
+            last5.push({ date: String(ev.dateEvent ?? dateStr).slice(0, 10), opponent: isH ? aName : hName, venue: isH ? "H" : "A", gf, ga, score: `${gf}-${ga}`, result: res });
+          }
+          if (last5.length > 0) {
+            const cnt = last5.length;
+            const ppg = Math.round((pts / cnt) * 100) / 100;
+            const gfAvg = Math.round((gfSum / cnt) * 100) / 100;
+            const gaAvg = Math.round((gaSum / cnt) * 100) / 100;
+            const built = {
+              ...defaultFootballTeam(teamName, Math.max(55, Math.min(95, Math.round(66 + (ppg / 3) * 20 + (gfAvg - gaAvg) * 3.5)))),
+              form, pointsPerGame: ppg, goalsForAvg: gfAvg, goalsAgainstAvg: gaAvg, xgForAvg: gfAvg, xgAgainstAvg: gaAvg,
+              over25Pct: Math.round((o25 / cnt) * 100), bttsPct: Math.round((btts / cnt) * 100), cleanSheetPct: Math.round((cs / cnt) * 100), last5
+            };
+            cachedByName.set(teamName.toLowerCase(), built);
+            if (sql) {
+              try {
+                await sql`INSERT INTO team_stats_cache ("Key","Sport","TeamName","Season","PayloadJson","UpdatedAt")
+                  VALUES (${key}, 'football', ${teamName}, ${dateStr.slice(0, 4)}, ${JSON.stringify(built)}, now())
+                  ON CONFLICT ("Key") DO UPDATE SET "PayloadJson" = EXCLUDED."PayloadJson", "UpdatedAt" = now()`;
+              } catch { /* ignore */ }
+            }
+            return built;
+          }
+        }
+      }
+    }
+
     return defaultFootballTeam(teamName);
   }
 
