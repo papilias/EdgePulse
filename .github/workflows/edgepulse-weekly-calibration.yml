@@ -22,5 +22,5 @@ jobs:
           curl --fail --silent --show-error --max-time 30 \
             -H "Authorization: Bearer $CRON_SECRET" \
             -H "x-vercel-protection-bypass: $VERCEL_BYPASS_SECRET" \
-            "https://edgepulse-tau.vercel.app/api/cron/calibrate"
+            "https://edgepulse-tau.vercel.app/api/cron/sync?task=calibrate"
           echo ""

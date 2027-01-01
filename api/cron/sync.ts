@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ensureTables, getSql } from "../_lib/db.js";
-import { runLearningPipeline } from "../_lib/learning.js";
+import { runLearningPipeline, runWeeklyCalibration } from "../_lib/learning.js";
 
 function athensDateOffset(daysOffset: number): string {
   const d = new Date(Date.now() + daysOffset * 86400_000);
@@ -19,6 +19,11 @@ export default async function handler(req: any, res: any) {
     if (auth !== `Bearer ${cronSecret}`) {
       return res.status(401).json({ ok: false, error: "Unauthorized" });
     }
+  }
+
+  if (String(req.query?.task ?? "") === "calibrate") {
+    const cal = await runWeeklyCalibration();
+    return res.status(200).json(cal);
   }
 
   const host = req.headers?.host;
