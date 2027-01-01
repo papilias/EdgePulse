@@ -35,6 +35,11 @@ desktop.ini
 .vscode/
 .idea/
 
+# Secrets / personal notes (never commit)
+allpasses.txt
+*passes*.txt
+*secrets*.txt
+
 # AI assistant files (never commit)
 .gemini/
 .claude/
