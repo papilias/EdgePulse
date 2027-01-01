@@ -1,4 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { ensureTables, getSql } from "../_lib/db.js";
+
+function athensDateOffset(daysOffset: number): string {
+  const d = new Date(Date.now() + daysOffset * 86400_000);
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Athens",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(d);
+}
+
 export default async function handler(req: any, res: any) {
   const cronSecret = process.env.CRON_SECRET;
   if (cronSecret) {
@@ -12,23 +24,41 @@ export default async function handler(req: any, res: any) {
   const proto = req.headers?.["x-forwarded-proto"] ?? "https";
   if (!host) return res.status(400).json({ ok: false, error: "Missing host header" });
 
-  const todayAthens = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Athens",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).format(new Date());
+  const today = athensDateOffset(0);
+  const yesterday = athensDateOffset(-1);
 
-  const url = `${proto}://${host}/api/matches?date=${todayAthens}&live=true&fallback=false&lang=el`;
-  try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(25000) });
-    return res.status(r.ok ? 200 : 502).json({
-      ok: r.ok,
-      date: todayAthens,
-      status: r.status,
-      syncedAt: new Date().toISOString()
-    });
-  } catch (err: any) {
-    return res.status(500).json({ ok: false, error: String(err?.message ?? "Sync failed") });
+  const syncDate = async (d: string) => {
+    try {
+      const r = await fetch(`${proto}://${host}/api/matches?date=${d}&live=true&fallback=false&lang=el`, {
+        signal: AbortSignal.timeout(25000)
+      });
+      return { date: d, status: r.status, ok: r.ok };
+    } catch (e: any) {
+      return { date: d, status: 500, ok: false, error: String(e?.message ?? "err") };
+    }
+  };
+
+  // Sync yesterday (captures final settled scores for Hit-Rate/Calibration/Backtesting) + today (fresh slate & odds snapshots)
+  const [yRes, tRes] = await Promise.all([syncDate(yesterday), syncDate(today)]);
+
+  // Rotate old cache rows so Neon stays fast and compact inside the free 1 GB tier
+  let pruned = false;
+  const sql = getSql();
+  if (sql) {
+    try {
+      await ensureTables();
+      await sql`DELETE FROM daily_slates WHERE "UpdatedAt" < now() - interval '30 days'`;
+      await sql`DELETE FROM odds_snapshots WHERE "CapturedAt" < now() - interval '30 days'`;
+      await sql`DELETE FROM team_stats_cache WHERE "UpdatedAt" < now() - interval '14 days'`;
+      await sql`DELETE FROM ai_analyses WHERE "UpdatedAt" < now() - interval '7 days'`;
+      pruned = true;
+    } catch { /* ignore rotation failure if table absent */ }
   }
+
+  return res.status(yRes.ok || tRes.ok ? 200 : 502).json({
+    ok: yRes.ok || tRes.ok,
+    synced: [yRes, tRes],
+    pruned,
+    syncedAt: new Date().toISOString()
+  });
 }
