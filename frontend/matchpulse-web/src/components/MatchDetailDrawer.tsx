@@ -374,7 +374,17 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                       </>
                     ) : (
                       <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                        {lang === "el" ? "Δεν υπάρχουν ακόμα διαθέσιμα live στατιστικά (θα εμφανιστούν μόλις ξεκινήσει ο αγώνας)." : "Live stats will appear once the match begins."}
+                        {m.status === "live"
+                          ? (lang === "el"
+                            ? "Δεν υπάρχουν διαθέσιμα live στατιστικά για αυτή τη διοργάνωση."
+                            : "No live statistics feed is available for this competition.")
+                          : m.status === "finished"
+                            ? (lang === "el"
+                              ? "Δεν καταγράφηκαν live στατιστικά για αυτόν τον αγώνα."
+                              : "No live statistics were recorded for this match.")
+                            : (lang === "el"
+                              ? "Δεν υπάρχουν ακόμα διαθέσιμα live στατιστικά (θα εμφανιστούν μόλις ξεκινήσει ο αγώνας)."
+                              : "Live stats will appear once the match begins.")}
                       </div>
                     )}
                   </div>

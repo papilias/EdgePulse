@@ -4,8 +4,14 @@
   "outputDirectory": "frontend/matchpulse-web/dist",
   "regions": ["lhr1"],
   "framework": null,
+  "crons": [
+    {
+      "path": "/api/cron/sync",
+      "schedule": "0 7 * * *"
+    }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/((?!api/|assets/|favicon\\.webp).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|favicon\\.png|manifest\\.json).*)", "destination": "/index.html" }
   ]
 }

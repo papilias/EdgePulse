@@ -52,27 +52,27 @@ const FB_PRIORITY: Record<string, number> = {
 function defaultFootballTeam(name: string, strength = 74) {
   return {
     name, shortName: abbr(name), color: colorFor(name), strength,
-    form: ["W", "D", "L", "W", "D"], pointsPerGame: 1.4, goalsForAvg: 1.35, goalsAgainstAvg: 1.25,
-    xgForAvg: 1.35, xgAgainstAvg: 1.25, shotsAvg: 11.5, sotAvg: 4.1, cornersForAvg: 4.8, cornersAgainstAvg: 4.6,
-    yellowAvg: 2.1, redAvg: 0.12, foulsAvg: 12.2, possessionAvg: 50, over25Pct: 50, bttsPct: 52, cleanSheetPct: 24, last5: []
+    form: [] as string[], pointsPerGame: 1.35, goalsForAvg: 1.35, goalsAgainstAvg: 1.3,
+    xgForAvg: 1.35, xgAgainstAvg: 1.3, shotsAvg: 0, sotAvg: 0, cornersForAvg: 0, cornersAgainstAvg: 0,
+    yellowAvg: 0, redAvg: 0, foulsAvg: 0, possessionAvg: 0, over25Pct: 50, bttsPct: 50, cleanSheetPct: 25, last5: []
   };
 }
 
 function defaultFootballRef(name: string, country: string) {
   return {
-    name, country, role: "Main Referee", gamesOfficiated: 18, foulsPerGame: 24.5, homeWinPct: 45,
-    strictness: 52, isEstimated: name.includes("TBA"), statsEstimated: true, recentGames: [],
-    yellowPerGame: 4.4, redPerGame: 0.18, penaltiesPerGame: 0.28, leagueAvgYellow: 4.4,
-    drawPct: 25, awayWinPct: 30, over25Pct: 50, bttsPct: 52
+    name, country, role: "Main Referee", gamesOfficiated: 0, foulsPerGame: 23.5, homeWinPct: 45,
+    strictness: 50, isEstimated: name.includes("TBA"), statsEstimated: true, recentGames: [],
+    yellowPerGame: 4.5, redPerGame: 0.18, penaltiesPerGame: 0.26, leagueAvgYellow: 4.5,
+    drawPct: 26, awayWinPct: 29, over25Pct: 50, bttsPct: 52
   };
 }
 
 function defaultBasketballRef(name: string, country: string, sport: string) {
   const avg = sport === "nba" ? 39.5 : 41.2;
   return {
-    name, country, role: "Crew Chief", gamesOfficiated: 20, foulsPerGame: avg, homeWinPct: 55,
+    name, country, role: "Crew Chief", gamesOfficiated: 0, foulsPerGame: avg, homeWinPct: 56,
     strictness: 50, isEstimated: name.includes("TBA"), statsEstimated: true, recentGames: [],
-    ftPerGame: sport === "nba" ? 44 : 38, techPerGame: 0.6, totalPointsImpact: 0, overPct: 50, leagueAvgFouls: avg
+    ftPerGame: sport === "nba" ? 44.5 : 38, techPerGame: 0.6, totalPointsImpact: 0, overPct: 50, leagueAvgFouls: avg
   };
 }
 
