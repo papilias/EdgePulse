@@ -141,7 +141,7 @@ public sealed class AiAnalysisService(
         bool isEl,
         CancellationToken ct)
     {
-        var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={Uri.EscapeDataString(apiKey)}";
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={Uri.EscapeDataString(apiKey)}";
         var (ok, uri, _) = await guard.ValidateAsync(url, ct);
         if (!ok || uri is null) return null;
 
