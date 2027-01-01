@@ -48,6 +48,39 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
           </div>
         ))}
       </section>
+      {hitRate.calibration && hitRate.calibration.length > 0 && (
+        <div className="panel">
+          <h4 className="panel-title">
+            <span>{isEl ? "Calibration (Προβλεπόμενο % vs Πραγματικό %)" : "Calibration (Predicted % vs Actual %)"}</span>
+          </h4>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{isEl ? "Εύρος Εμπιστοσύνης" : "Confidence Bucket"}</th>
+                <th>{isEl ? "Αγώνες" : "Matches"}</th>
+                <th>{isEl ? "Προβλεπόμενο" : "Predicted"}</th>
+                <th>{isEl ? "Πραγματικό" : "Actual"}</th>
+                <th>{isEl ? "Απόκλιση" : "Diff"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hitRate.calibration.map((b) => (
+                <tr key={b.label}>
+                  <td><strong>{b.label}</strong></td>
+                  <td>{b.hits}/{b.total}</td>
+                  <td>{b.predictedPct.toFixed(1)}%</td>
+                  <td style={{ color: b.actualPct >= b.predictedPct ? "var(--primary-glow)" : "#fbbf24" }}>
+                    <strong>{b.actualPct.toFixed(1)}%</strong>
+                  </td>
+                  <td style={{ color: b.diffPct >= 0 ? "#34d399" : "#f87171" }}>
+                    {b.diffPct >= 0 ? "+" : ""}{b.diffPct.toFixed(1)}%
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div className="panel-card" style={{ padding: 18, color: "var(--text-secondary)", fontSize: 13 }}>
         {isEl
           ? "Τα παραπάνω ποσοστά υπολογίζονται ζωντανά από τα αποθηκευμένα ολοκληρωμένα ματς στη βάση δεδομένων. Για Προσομοίωση Αγώνα (10.000 σενάρια) άνοιξε οποιονδήποτε αγώνα → Προγνωστικά & Μοντέλο."

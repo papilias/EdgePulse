@@ -48,12 +48,26 @@ public sealed class AiAnalysisEntity
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+public sealed class RefereeStatsEntity
+{
+    public string RefereeName { get; set; } = string.Empty;
+    public string Sport { get; set; } = "football";
+    public int GamesCount { get; set; }
+    public int TotalYellows { get; set; }
+    public int TotalReds { get; set; }
+    public int TotalFouls { get; set; }
+    public int TotalPenalties { get; set; }
+    public string RecordedMatchIdsJson { get; set; } = "[]";
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed class MatchPulseDbContext(DbContextOptions<MatchPulseDbContext> options) : DbContext(options)
 {
     public DbSet<DailySlateEntity> DailySlates => Set<DailySlateEntity>();
     public DbSet<OddsSnapshotEntity> OddsSnapshots => Set<OddsSnapshotEntity>();
     public DbSet<TeamStatsCacheEntity> TeamStatsCache => Set<TeamStatsCacheEntity>();
     public DbSet<AiAnalysisEntity> AiAnalyses => Set<AiAnalysisEntity>();
+    public DbSet<RefereeStatsEntity> RefereeStats => Set<RefereeStatsEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -96,6 +110,14 @@ public sealed class MatchPulseDbContext(DbContextOptions<MatchPulseDbContext> op
             e.Property(x => x.MatchId).HasMaxLength(96);
             e.Property(x => x.Lang).HasMaxLength(8);
             e.Property(x => x.Mode).HasMaxLength(16);
+        });
+
+        modelBuilder.Entity<RefereeStatsEntity>(e =>
+        {
+            e.ToTable("referee_stats");
+            e.HasKey(x => x.RefereeName);
+            e.Property(x => x.RefereeName).HasMaxLength(128);
+            e.Property(x => x.Sport).HasMaxLength(24);
         });
     }
 }

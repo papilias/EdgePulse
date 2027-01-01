@@ -120,6 +120,50 @@ public sealed partial class LiveSportsService(
             return seen.Add($"{m.Sport}|{hk}|{ak}");
         }).ToList();
 
+        // Enrich known referees with self-learned real averages from Neon referee_stats
+        if (db is not null && matches.Count > 0)
+        {
+            try
+            {
+                var refMap = await db.RefereeStats.AsNoTracking()
+                    .Where(x => x.GamesCount > 0)
+                    .ToDictionaryAsync(x => x.RefereeName, StringComparer.OrdinalIgnoreCase, ct);
+                if (refMap.Count > 0)
+                {
+                    for (var i = 0; i < matches.Count; i++)
+                    {
+                        var m = matches[i];
+                        if (m.Referee.IsEstimated || string.IsNullOrWhiteSpace(m.Referee.Name)) continue;
+                        if (refMap.TryGetValue(m.Referee.Name.Trim(), out var learned))
+                        {
+                            var avgY = Math.Round((double)learned.TotalYellows / learned.GamesCount, 2);
+                            var avgR = Math.Round((double)learned.TotalReds / learned.GamesCount, 2);
+                            var avgF = Math.Round((double)learned.TotalFouls / learned.GamesCount, 1);
+                            var avgP = Math.Round((double)learned.TotalPenalties / learned.GamesCount, 2);
+                            var strict = Math.Clamp((int)Math.Round((avgY / 6.2) * 65 + (avgR / 0.45) * 20 + (avgP / 0.6) * 15), 22, 96);
+                            matches[i] = m with
+                            {
+                                Referee = m.Referee with
+                                {
+                                    GamesOfficiated = learned.GamesCount,
+                                    YellowPerGame = avgY,
+                                    RedPerGame = avgR,
+                                    FoulsPerGame = avgF > 0 ? avgF : m.Referee.FoulsPerGame,
+                                    PenaltiesPerGame = avgP,
+                                    Strictness = strict,
+                                    StatsEstimated = false
+                                }
+                            };
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Npgsql.NpgsqlException)
+            {
+                LogProviderUnavailable("Neon referee_stats load", ex.Message);
+            }
+        }
+
         return (matches, diagnostics);
     }
 

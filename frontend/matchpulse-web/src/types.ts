@@ -61,6 +61,15 @@ export interface HitRateSportDto {
   pct: number;
 }
 
+export interface CalibrationBucketDto {
+  label: string;
+  total: number;
+  hits: number;
+  predictedPct: number;
+  actualPct: number;
+  diffPct: number;
+}
+
 export interface HitRateDto {
   totalFinished: number;
   bestPickHits: number;
@@ -70,6 +79,7 @@ export interface HitRateDto {
   bySport: HitRateSportDto[];
   clvTracked?: number;
   avgClvPct?: number;
+  calibration?: CalibrationBucketDto[];
 }
 
 export interface ScoreDto {

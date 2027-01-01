@@ -130,6 +130,18 @@ if (!string.IsNullOrWhiteSpace(dbConn))
             "UpdatedAt" timestamptz NOT NULL,
             CONSTRAINT "PK_ai_analyses" PRIMARY KEY ("MatchId", "Lang")
         );
+        CREATE TABLE IF NOT EXISTS referee_stats (
+            "RefereeName" varchar(128) NOT NULL,
+            "Sport" varchar(24) NOT NULL,
+            "GamesCount" integer NOT NULL,
+            "TotalYellows" integer NOT NULL,
+            "TotalReds" integer NOT NULL,
+            "TotalFouls" integer NOT NULL,
+            "TotalPenalties" integer NOT NULL,
+            "RecordedMatchIdsJson" text NOT NULL,
+            "UpdatedAt" timestamptz NOT NULL,
+            CONSTRAINT "PK_referee_stats" PRIMARY KEY ("RefereeName")
+        );
         """);
 }
 

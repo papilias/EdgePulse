@@ -26,6 +26,7 @@ public sealed record MatchCenterDto(
 );
 
 public sealed record HitRateSportDto(string Sport, int Total, int Hits, double Pct);
+public sealed record CalibrationBucketDto(string Label, int Total, int Hits, double PredictedPct, double ActualPct, double DiffPct);
 public sealed record HitRateDto(
     int TotalFinished,
     int BestPickHits,
@@ -34,7 +35,8 @@ public sealed record HitRateDto(
     double WinnerPct,
     List<HitRateSportDto> BySport,
     int ClvTracked = 0,
-    double AvgClvPct = 0
+    double AvgClvPct = 0,
+    List<CalibrationBucketDto>? Calibration = null
 );
 
 [ApiController]
@@ -135,7 +137,85 @@ public sealed partial class AnalyticsController(
             }
         }
 
+        // Self-learn real referee averages from finished football boxscores
+        if (db is not null && result.Sport == "football" && result.TeamStats.Count > 0)
+        {
+            await TryRecordRefereeStatsAsync(matchId, result.TeamStats, ct);
+        }
+
         return Ok(result);
+    }
+
+    private async Task TryRecordRefereeStatsAsync(string matchId, List<StatLineDto> stats, CancellationToken ct)
+    {
+        if (db is null) return;
+        try
+        {
+            // Find the referee name for this finished match from daily_slates
+            var rows = await db.DailySlates.AsNoTracking().OrderByDescending(x => x.UpdatedAt).Take(14).ToListAsync(ct);
+            MatchDto? matched = null;
+            foreach (var r in rows)
+            {
+                if (!r.PayloadJson.Contains(matchId, StringComparison.Ordinal)) continue;
+                var slate = JsonSerializer.Deserialize<SlateResponseDto>(r.PayloadJson, JsonOpts);
+                matched = slate?.Items?.FirstOrDefault(x => x.Match.Id == matchId)?.Match;
+                if (matched is not null) break;
+            }
+            if (matched is null || matched.Status != "finished") return;
+            if (matched.Referee.IsEstimated || matched.Referee.Name.Contains("TBA", StringComparison.OrdinalIgnoreCase)) return;
+
+            static int ParseSum(List<StatLineDto> list, string keyword)
+            {
+                var line = list.FirstOrDefault(s => s.Label.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+                if (line is null) return 0;
+                _ = int.TryParse(line.Home, out var h);
+                _ = int.TryParse(line.Away, out var a);
+                return h + a;
+            }
+
+            var yc = ParseSum(stats, "Yellow Cards");
+            var rc = ParseSum(stats, "Red Cards");
+            var fouls = ParseSum(stats, "Fouls");
+            if (yc == 0 && fouls == 0) return;
+
+            var refKey = matched.Referee.Name.Trim();
+            var entity = await db.RefereeStats.FirstOrDefaultAsync(x => x.RefereeName == refKey, ct);
+            var recorded = entity is not null
+                ? JsonSerializer.Deserialize<List<string>>(entity.RecordedMatchIdsJson) ?? []
+                : [];
+            if (recorded.Contains(matchId, StringComparer.Ordinal)) return;
+
+            recorded.Add(matchId);
+            if (entity is null)
+            {
+                db.RefereeStats.Add(new RefereeStatsEntity
+                {
+                    RefereeName = refKey,
+                    Sport = "football",
+                    GamesCount = 1,
+                    TotalYellows = yc,
+                    TotalReds = rc,
+                    TotalFouls = fouls,
+                    TotalPenalties = 0,
+                    RecordedMatchIdsJson = JsonSerializer.Serialize(recorded),
+                    UpdatedAt = DateTimeOffset.UtcNow
+                });
+            }
+            else
+            {
+                entity.GamesCount += 1;
+                entity.TotalYellows += yc;
+                entity.TotalReds += rc;
+                entity.TotalFouls += fouls;
+                entity.RecordedMatchIdsJson = JsonSerializer.Serialize(recorded);
+                entity.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or DbUpdateException or Npgsql.NpgsqlException)
+        {
+            LogStatsIssue($"ref-learn:{matchId}", ex.Message);
+        }
     }
 
     private async Task<MatchCenterDto> FetchApiFootballCenterAsync(string matchId, CancellationToken ct)
@@ -395,6 +475,13 @@ public sealed partial class AnalyticsController(
             var rows = await db.DailySlates.AsNoTracking().OrderByDescending(x => x.UpdatedAt).Take(40).ToListAsync(ct);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var bySport = new Dictionary<string, (int Total, int Hits)>(StringComparer.OrdinalIgnoreCase);
+            var buckets = new[]
+            {
+                (Label: "<55%", Min: 0, Max: 54, Total: 0, Hits: 0, PredSum: 0.0),
+                (Label: "55–64%", Min: 55, Max: 64, Total: 0, Hits: 0, PredSum: 0.0),
+                (Label: "65–74%", Min: 65, Max: 74, Total: 0, Hits: 0, PredSum: 0.0),
+                (Label: "75%+", Min: 75, Max: 100, Total: 0, Hits: 0, PredSum: 0.0)
+            };
             int total = 0, bestHits = 0, winHits = 0;
 
             foreach (var r in rows)
@@ -424,9 +511,23 @@ public sealed partial class AnalyticsController(
                         : lbl.Contains("OVER 1.5", StringComparison.Ordinal) ? (hg + ag >= 2)
                         : lbl.Contains("OVER 2.5", StringComparison.Ordinal) ? (hg + ag >= 3)
                         : lbl.Contains("UNDER 2.5", StringComparison.Ordinal) ? (hg + ag <= 2)
+                        : lbl.Contains("U 3.5", StringComparison.Ordinal) || lbl.Contains("UNDER 3.5", StringComparison.Ordinal) ? (hg + ag <= 3)
+                        : lbl.Contains("2-3", StringComparison.Ordinal) ? (hg + ag is >= 2 and <= 3)
                         : lbl.Contains("GG", StringComparison.Ordinal) ? (hg > 0 && ag > 0)
                         : won;
                     if (bestWon) bestHits++;
+
+                    var conf = it.Prediction.BestPick.Confidence;
+                    for (var bi = 0; bi < buckets.Length; bi++)
+                    {
+                        if (conf >= buckets[bi].Min && conf <= buckets[bi].Max)
+                        {
+                            buckets[bi].Total++;
+                            if (bestWon) buckets[bi].Hits++;
+                            buckets[bi].PredSum += conf;
+                            break;
+                        }
+                    }
 
                     var cur = bySport.GetValueOrDefault(it.Match.Sport);
                     bySport[it.Match.Sport] = (cur.Total + 1, cur.Hits + (bestWon ? 1 : 0));
@@ -449,10 +550,16 @@ public sealed partial class AnalyticsController(
             var avgClv = clvTracked > 0 ? Math.Round(clvSum / clvTracked, 2) : 0;
 
             var list = bySport.Select(kv => new HitRateSportDto(kv.Key, kv.Value.Total, kv.Value.Hits, kv.Value.Total > 0 ? Math.Round((double)kv.Value.Hits / kv.Value.Total * 100, 1) : 0)).ToList();
+            var calList = buckets.Where(b => b.Total > 0).Select(b =>
+            {
+                var predAvg = Math.Round(b.PredSum / b.Total, 1);
+                var actAvg = Math.Round((double)b.Hits / b.Total * 100.0, 1);
+                return new CalibrationBucketDto(b.Label, b.Total, b.Hits, predAvg, actAvg, Math.Round(actAvg - predAvg, 1));
+            }).ToList();
             return Ok(new HitRateDto(
                 total, bestHits, total > 0 ? Math.Round((double)bestHits / total * 100, 1) : 0,
                 winHits, total > 0 ? Math.Round((double)winHits / total * 100, 1) : 0, list,
-                clvTracked, avgClv
+                clvTracked, avgClv, calList
             ));
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or Npgsql.NpgsqlException)
