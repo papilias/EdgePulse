@@ -34,6 +34,7 @@ export default function App() {
   const [sort, setSort] = useState("time");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [favOnly, setFavOnly] = useState(false);
+  const [onlyWithStats, setOnlyWithStats] = useState(false);
   const [favLeagues, setFavLeagues] = useState<string[]>(() => {
     try {
       const raw = window.localStorage.getItem("edgepulse_fav_leagues");
@@ -141,6 +142,7 @@ export default function App() {
     const list = items.filter(({ match: m, prediction: p, marketOdds }) => {
       const lKey = `${m.sport}|${m.country}|${m.league}`;
       if (favOnly && !favLeagues.includes(lKey)) return false;
+      if (onlyWithStats && m.sport === "football" && (m.home.last5?.length ?? 0) === 0 && (m.away.last5?.length ?? 0) === 0 && !marketOdds) return false;
       const w = isWomens(m);
       if (tab === "value" && !(marketOdds && (marketOdds.bestValuePct ?? -999) > 0)) return false;
       if (tab === "dropping" && !(marketOdds && ((marketOdds.homeDropPct ?? 0) >= 5 || (marketOdds.awayDropPct ?? 0) >= 5))) return false;
@@ -194,7 +196,7 @@ export default function App() {
       if (sort === "expected") return b.prediction.expectedTotal - a.prediction.expectedTotal;
       return a.match.time.localeCompare(b.match.time);
     });
-  }, [items, tab, search, country, league, status, market, sort, favOnly, favLeagues]);
+  }, [items, tab, search, country, league, status, market, sort, favOnly, onlyWithStats, favLeagues]);
 
   const groups = useMemo(() => {
     const map = new Map<string, MatchWithPredictionDto[]>();
@@ -463,20 +465,32 @@ export default function App() {
               ★ {lang === "el" ? "Αγαπημένες" : "Favorites"} ({favLeagues.length})
             </button>
             <button
-              className="ghost-btn btn-sm"
-              onClick={() => setCollapsed(new Set())}
-              title={lang === "el" ? "Ανάπτυξη όλων" : "Expand all"}
+              className={`ghost-btn btn-sm ${onlyWithStats ? "active" : ""}`}
+              style={onlyWithStats ? { borderColor: "#34d399", color: "#34d399" } : undefined}
+              onClick={() => setOnlyWithStats((v) => !v)}
+              title={lang === "el" ? "Απόκρυψη αγώνων χωρίς στατιστικά" : "Hide matches without stats"}
             >
-              {lang === "el" ? "Ανάπτυξη όλων" : "Expand All"}
+              {lang === "el" ? "Με στατιστικά" : "With stats"}
             </button>
             <button
               className="ghost-btn btn-sm"
+              style={{ padding: "5px 9px", fontSize: 15, lineHeight: 1 }}
+              onClick={() => setCollapsed(new Set())}
+              title={lang === "el" ? "Ανάπτυξη όλων" : "Expand all"}
+              aria-label="Expand all"
+            >
+              ⊞
+            </button>
+            <button
+              className="ghost-btn btn-sm"
+              style={{ padding: "5px 9px", fontSize: 15, lineHeight: 1 }}
               onClick={() => setCollapsed(new Set(groups.map(([k]) => k)))}
               title={lang === "el" ? "Σύμπτυξη όλων" : "Collapse all"}
+              aria-label="Collapse all"
             >
-              {lang === "el" ? "Σύμπτυξη όλων" : "Collapse All"}
+              ⊟
             </button>
-            <button className="ghost-btn btn-sm" onClick={() => { setCountry("all"); setLeague("all"); setStatus("all"); setMarket("all"); setSort("time"); setSearch(""); setFavOnly(false); }}>
+            <button className="ghost-btn btn-sm" onClick={() => { setCountry("all"); setLeague("all"); setStatus("all"); setMarket("all"); setSort("time"); setSearch(""); setFavOnly(false); setOnlyWithStats(false); }}>
               {t(lang, "resetFilters")}
             </button>
           </div>

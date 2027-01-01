@@ -53,6 +53,8 @@ function gradePick(item: MatchWithPredictionDto): boolean | null {
   if (lbl.includes("OVER 1.5")) return hg + ag >= 2;
   if (lbl.includes("OVER 2.5")) return hg + ag >= 3;
   if (lbl.includes("UNDER 2.5")) return hg + ag <= 2;
+  if (lbl.includes("U 3.5") || lbl.includes("UNDER 3.5")) return hg + ag <= 3;
+  if (lbl.includes("2-3")) return hg + ag >= 2 && hg + ag <= 3;
   if (lbl.includes("GG")) return hg > 0 && ag > 0;
   return null;
 }
@@ -148,6 +150,20 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
               <span>{pickWon === true ? "✓ " : pickWon === false ? "✗ " : ""}{p.bestPick.shortLabel}</span>
               <span className="pick-conf">{p.bestPick.confidence}%</span>
             </div>
+            {(p.refAlert || p.bestPick.confidence >= 72) && (
+              <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
+                {p.refAlert && (
+                  <span className="ref-alert-tag" style={{ background: "rgba(245,158,11,0.18)", color: "#fbbf24", borderColor: "rgba(245,158,11,0.4)" }}>
+                    {alertLabel[p.refAlert] ?? "ALERT"}
+                  </span>
+                )}
+                {p.bestPick.confidence >= 72 && (
+                  <span className="ref-alert-tag" style={{ background: "rgba(16,185,129,0.18)", color: "#34d399", borderColor: "rgba(16,185,129,0.4)" }}>
+                    ⚡ {lang === "el" ? "ΥΨΗΛΗ ΕΜΠΙΣΤΟΣΥΝΗ" : "HIGH CONF"}
+                  </span>
+                )}
+              </div>
+            )}
             <div className="pick-meta">
               <span>@{p.bestPick.fairOdd.toFixed(2)}</span>
               {(() => {

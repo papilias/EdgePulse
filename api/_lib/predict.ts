@@ -69,7 +69,7 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
   }
   if (totalP <= 0) totalP = 1;
 
-  let pHome = 0, pDraw = 0, pAway = 0, pO15 = 0, pO25 = 0, pO35 = 0, pBtts = 0;
+  let pHome = 0, pDraw = 0, pAway = 0, pO15 = 0, pO25 = 0, pO35 = 0, p23 = 0, pBtts = 0;
   for (let i = 0; i <= maxG; i++) {
     for (let j = 0; j <= maxG; j++) {
       const p = matrix[i][j] / totalP;
@@ -81,6 +81,7 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
       if (i + j >= 2) pO15 += p;
       if (i + j >= 3) pO25 += p;
       if (i + j >= 4) pO35 += p;
+      if (i + j === 2 || i + j === 3) p23 += p;
       if (i > 0 && j > 0) pBtts += p;
     }
   }
@@ -127,16 +128,18 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
   const candidates = [
     { category: "winner", label: `1 (${h.name})`, shortLabel: `1 • ${h.shortName}`, prob: pHome, score: pHome, reason: isEl ? `Υπεροχή έδρας & xG (${r2(lamH)} vs ${r2(lamA)})` : `Home edge & xG (${r2(lamH)} vs ${r2(lamA)})` },
     { category: "winner", label: `2 (${a.name})`, shortLabel: `2 • ${a.shortName}`, prob: pAway, score: pAway, reason: isEl ? `Ισχυρό εκτός xG (${r2(lamA)} vs ${r2(lamH)})` : `Strong away xG (${r2(lamA)} vs ${r2(lamH)})` },
-    { category: "winner", label: isEl ? "1X (Διπλή Ευκαιρία)" : "1X (Double Chance)", shortLabel: "1X", prob: pHome + pDraw, score: pHome + pDraw - 0.3, reason: isEl ? "Χαμηλό ρίσκο βάσει φόρμας γηπεδούχου" : "Low risk based on home form" },
-    { category: "winner", label: isEl ? "X2 (Διπλή Ευκαιρία)" : "X2 (Double Chance)", shortLabel: "X2", prob: pAway + pDraw, score: pAway + pDraw - 0.3, reason: isEl ? "Χαμηλό ρίσκο βάσει φόρμας φιλοξενούμενου" : "Low risk based on away form" },
+    { category: "winner", label: isEl ? "1X (Διπλή Ευκαιρία)" : "1X (Double Chance)", shortLabel: "1X", prob: pHome + pDraw, score: pHome + pDraw - 0.24, reason: isEl ? "Χαμηλό ρίσκο βάσει φόρμας γηπεδούχου" : "Low risk based on home form" },
+    { category: "winner", label: isEl ? "X2 (Διπλή Ευκαιρία)" : "X2 (Double Chance)", shortLabel: "X2", prob: pAway + pDraw, score: pAway + pDraw - 0.24, reason: isEl ? "Χαμηλό ρίσκο βάσει φόρμας φιλοξενούμενου" : "Low risk based on away form" },
     { category: "totals", label: "Over 1.5 Goals", shortLabel: "Over 1.5", prob: pO15, score: pO15 - 0.22, reason: isEl ? `Υψηλή συχνότητα ≥2 γκολ (xG ${r2(lamH + lamA)})` : `High ≥2 goal frequency (xG ${r2(lamH + lamA)})` },
     { category: "totals", label: "Over 2.5 Goals", shortLabel: "Over 2.5", prob: pO25, score: pO25, reason: isEl ? `Συνολικό xG ${r2(lamH + lamA)}` : `Combined xG ${r2(lamH + lamA)}` },
     { category: "totals", label: "Under 2.5 Goals", shortLabel: "Under 2.5", prob: 1 - pO25, score: 1 - pO25, reason: isEl ? `Σφιχτές άμυνες (xG ${r2(lamH + lamA)})` : `Tight defenses (xG ${r2(lamH + lamA)})` },
-    { category: "btts", label: isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", shortLabel: "GG", prob: pBtts, score: pBtts, reason: isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede" },
-    { category: "corners", label: "Over 8.5 Corners", shortLabel: "O 8.5 Κόρνερ", prob: over85CornersProb, score: over85CornersProb - (hasRealCorners ? 0.18 : 0.26), reason: isEl ? `Εκτιμώμενα κόρνερ: ${expCorners}` : `Expected corners: ${expCorners}` },
+    { category: "totals", label: "Under 3.5 Goals", shortLabel: "U 3.5", prob: 1 - pO35, score: 1 - pO35 - 0.22, reason: isEl ? `Ελεγχόμενο τέμπο (xG ${r2(lamH + lamA)})` : `Controlled tempo (xG ${r2(lamH + lamA)})` },
+    { category: "totals", label: isEl ? "Σύνολο Γκολ 2-3" : "Total Goals 2-3", shortLabel: "2-3 Γκολ", prob: p23, score: p23 + 0.04, reason: isEl ? `Συνηθέστερο εύρος γκολ (${Math.round(p23 * 100)}%)` : `Most frequent goal band (${Math.round(p23 * 100)}%)` },
+    { category: "btts", label: isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", shortLabel: "GG", prob: pBtts, score: pBtts - 0.03, reason: isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede" },
+    { category: "corners", label: "Over 8.5 Corners", shortLabel: "O 8.5 Κόρνερ", prob: over85CornersProb, score: over85CornersProb - (hasRealCorners ? 0.14 : 0.26), reason: isEl ? `Εκτιμώμενα κόρνερ: ${expCorners}` : `Expected corners: ${expCorners}` },
     { category: "cards", label: "Over 4.5 Cards", shortLabel: "O 4.5 Κάρτες", prob: over45CardsProb, score: over45CardsProb + (refIsReal && r.yellowPerGame >= 5.2 ? 0.04 : (refIsReal || hasRealYellows ? -0.06 : -0.16)), reason: isEl ? `Μ.Ο. καρτών: ${expYellows} YC/ματς` : `Expected cards: ${expYellows} YC/game` },
-    { category: "cards", label: "Over 23.5 Fouls", shortLabel: "O 23.5 Φάουλ", prob: over235FoulsProb, score: over235FoulsProb - (refIsReal ? 0.18 : 0.24), reason: isEl ? `Εκτιμώμενα φάουλ: ${expFouls}` : `Expected fouls: ${expFouls}` },
-    { category: "handicap", label: ahLine, shortLabel: ahLine, prob: clamp(Math.max(pHome, pAway) - (ahLine.includes("-1.5") ? 0.18 : 0.02), 0.3, 0.85), score: clamp(Math.max(pHome, pAway) - 0.1, 0.25, 0.8), reason: isEl ? `Διαφορά xG ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` : `xG margin ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` }
+    { category: "cards", label: "Over 23.5 Fouls", shortLabel: "O 23.5 Φάουλ", prob: over235FoulsProb, score: over235FoulsProb - (refIsReal ? 0.14 : 0.24), reason: isEl ? `Εκτιμώμενα φάουλ: ${expFouls}` : `Expected fouls: ${expFouls}` },
+    { category: "handicap", label: ahLine, shortLabel: ahLine, prob: clamp(Math.max(pHome, pAway) - (ahLine.includes("-1.5") ? 0.18 : 0.02), 0.3, 0.85), score: clamp(Math.max(pHome, pAway) - 0.06, 0.25, 0.82), reason: isEl ? `Διαφορά xG ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` : `xG margin ${expDiff >= 0 ? "+" : ""}${r2(expDiff)}` }
   ];
   if (refIsReal && penProb >= 35) candidates.push({ category: "cards", label: isEl ? "Καταλογισμός Πέναλτι (Ναι)" : "Penalty Awarded (Yes)", shortLabel: "Πέναλτι", prob: penProb / 100, score: penProb / 100 - 0.08, reason: isEl ? `Υψηλό ποσοστό πέναλτι: ${penProb}%` : `High penalty rate: ${penProb}%` });
   if (refIsReal && redProb >= 0.25) candidates.push({ category: "cards", label: isEl ? "Κόκκινη Κάρτα (Ναι)" : "Red Card (Yes)", shortLabel: "Κόκκινη", prob: redProb, score: redProb - 0.1, reason: isEl ? `Υψηλή πιθανότητα αποβολής: ${Math.round(redProb * 100)}%` : `Elevated red card risk: ${Math.round(redProb * 100)}%` });

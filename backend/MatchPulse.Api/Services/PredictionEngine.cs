@@ -87,7 +87,7 @@ public sealed class PredictionEngine
         }
 
         if (totalP <= 0) totalP = 1;
-        double pHome = 0, pDraw = 0, pAway = 0, pO15 = 0, pO25 = 0, pO35 = 0, pBtts = 0;
+        double pHome = 0, pDraw = 0, pAway = 0, pO15 = 0, pO25 = 0, pO35 = 0, p23 = 0, pBtts = 0;
 
         for (var i = 0; i <= maxG; i++)
         {
@@ -102,6 +102,7 @@ public sealed class PredictionEngine
                 if (i + j >= 2) pO15 += p;
                 if (i + j >= 3) pO25 += p;
                 if (i + j >= 4) pO35 += p;
+                if (i + j is 2 or 3) p23 += p;
                 if (i > 0 && j > 0) pBtts += p;
             }
         }
@@ -155,16 +156,18 @@ public sealed class PredictionEngine
         {
             new("winner", $"1 ({h.Name})", $"1 • {h.ShortName}", pHome, pHome, isEl ? $"Υπεροχή έδρας & xG ({R2(lamH)} vs {R2(lamA)})" : $"Home edge & xG ({R2(lamH)} vs {R2(lamA)})"),
             new("winner", $"2 ({a.Name})", $"2 • {a.ShortName}", pAway, pAway, isEl ? $"Ισχυρό εκτός xG ({R2(lamA)} vs {R2(lamH)})" : $"Strong away xG ({R2(lamA)} vs {R2(lamH)})"),
-            new("winner", isEl ? "1X (Διπλή Ευκαιρία)" : "1X (Double Chance)", "1X", pHome + pDraw, pHome + pDraw - 0.30, isEl ? "Χαμηλό ρίσκο βάσει φόρμας γηπεδούχου" : "Low risk based on home form"),
-            new("winner", isEl ? "X2 (Διπλή Ευκαιρία)" : "X2 (Double Chance)", "X2", pAway + pDraw, pAway + pDraw - 0.30, isEl ? "Χαμηλό ρίσκο βάσει φόρμας φιλοξενούμενου" : "Low risk based on away form"),
+            new("winner", isEl ? "1X (Διπλή Ευκαιρία)" : "1X (Double Chance)", "1X", pHome + pDraw, pHome + pDraw - 0.24, isEl ? "Χαμηλό ρίσκο βάσει φόρμας γηπεδούχου" : "Low risk based on home form"),
+            new("winner", isEl ? "X2 (Διπλή Ευκαιρία)" : "X2 (Double Chance)", "X2", pAway + pDraw, pAway + pDraw - 0.24, isEl ? "Χαμηλό ρίσκο βάσει φόρμας φιλοξενούμενου" : "Low risk based on away form"),
             new("totals", "Over 1.5 Goals", "Over 1.5", pO15, pO15 - 0.22, isEl ? $"Υψηλή συχνότητα ≥2 γκολ (xG {R2(lamH + lamA)})" : $"High ≥2 goal frequency (xG {R2(lamH + lamA)})"),
             new("totals", "Over 2.5 Goals", "Over 2.5", pO25, pO25, isEl ? $"Συνολικό xG {R2(lamH + lamA)}" : $"Combined xG {R2(lamH + lamA)}"),
             new("totals", "Under 2.5 Goals", "Under 2.5", 1 - pO25, 1 - pO25, isEl ? $"Σφιχτές άμυνες (xG {R2(lamH + lamA)})" : $"Tight defenses (xG {R2(lamH + lamA)})"),
-            new("btts", isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", "GG", pBtts, pBtts, isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede"),
-            new("corners", "Over 8.5 Corners", "O 8.5 Κόρνερ", over85CornersProb, over85CornersProb - (hasRealCorners ? 0.18 : 0.26), isEl ? $"Εκτιμώμενα κόρνερ: {expCorners}" : $"Expected corners: {expCorners}"),
+            new("totals", "Under 3.5 Goals", "U 3.5", 1 - pO35, (1 - pO35) - 0.22, isEl ? $"Ελεγχόμενο τέμπο (xG {R2(lamH + lamA)})" : $"Controlled tempo (xG {R2(lamH + lamA)})"),
+            new("totals", isEl ? "Σύνολο Γκολ 2-3" : "Total Goals 2-3", "2-3 Γκολ", p23, p23 + 0.04, isEl ? $"Συνηθέστερο εύρος γκολ ({Math.Round(p23 * 100)}%)" : $"Most frequent goal band ({Math.Round(p23 * 100)}%)"),
+            new("btts", isEl ? "BTTS: Ναι (GG)" : "BTTS: Yes", "GG", pBtts, pBtts - 0.03, isEl ? "Και οι δύο ομάδες σκοράρουν συχνά" : "Both teams create & concede"),
+            new("corners", "Over 8.5 Corners", "O 8.5 Κόρνερ", over85CornersProb, over85CornersProb - (hasRealCorners ? 0.14 : 0.26), isEl ? $"Εκτιμώμενα κόρνερ: {expCorners}" : $"Expected corners: {expCorners}"),
             new("cards", "Over 4.5 Cards", "O 4.5 Κάρτες", over45CardsProb, over45CardsProb + (refIsReal && r.YellowPerGame >= 5.2 ? 0.04 : (refIsReal || hasRealYellows ? -0.06 : -0.16)), isEl ? $"Μ.Ο. καρτών: {expYellows} YC/ματς" : $"Expected cards: {expYellows} YC/game"),
-            new("cards", "Over 23.5 Fouls", "O 23.5 Φάουλ", over235FoulsProb, over235FoulsProb - (refIsReal ? 0.18 : 0.24), isEl ? $"Εκτιμώμενα φάουλ: {expFouls}" : $"Expected fouls: {expFouls}"),
-            new("handicap", ahLine, ahLine, Clamp(Math.Max(pHome, pAway) - (ahLine.Contains("-1.5", StringComparison.Ordinal) ? 0.18 : 0.02), 0.3, 0.85), Clamp(Math.Max(pHome, pAway) - 0.1, 0.25, 0.8), isEl ? $"Διαφορά xG {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}" : $"xG margin {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}")
+            new("cards", "Over 23.5 Fouls", "O 23.5 Φάουλ", over235FoulsProb, over235FoulsProb - (refIsReal ? 0.14 : 0.24), isEl ? $"Εκτιμώμενα φάουλ: {expFouls}" : $"Expected fouls: {expFouls}"),
+            new("handicap", ahLine, ahLine, Clamp(Math.Max(pHome, pAway) - (ahLine.Contains("-1.5", StringComparison.Ordinal) ? 0.18 : 0.02), 0.3, 0.85), Clamp(Math.Max(pHome, pAway) - 0.06, 0.25, 0.82), isEl ? $"Διαφορά xG {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}" : $"xG margin {(expDiff >= 0 ? "+" : "")}{R2(expDiff)}")
         };
 
         if (refIsReal && penProb >= 35)
