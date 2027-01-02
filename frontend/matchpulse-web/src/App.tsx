@@ -142,7 +142,10 @@ export default function App() {
     return () => io.disconnect();
   });
 
-  const countries = useMemo(() => [...new Set(items.map((x) => x.match.country))].sort(), [items]);
+  const countries = useMemo(
+    () => [...new Set(items.map((x) => x.match.country))].sort((a, b) => localizeCountry(a, lang).localeCompare(localizeCountry(b, lang), lang === "el" ? "el" : "en")),
+    [items, lang]
+  );
   const leagues = useMemo(() => [...new Set(items.map((x) => x.match.league))].sort(), [items]);
 
   const isWomens = (m: MatchWithPredictionDto["match"]) =>
@@ -535,6 +538,37 @@ export default function App() {
               </h4>
               <button className="ghost-btn btn-sm" onClick={() => void loadBriefing(Boolean(briefing))} disabled={briefingLoading}>
                 {briefingLoading ? (lang === "el" ? "Ανάλυση..." : "Loading...") : briefing ? (lang === "el" ? "Ανανέωση" : "Refresh") : (lang === "el" ? "Δημιουργία Briefing" : "Generate Briefing")}
+              </button>
+              <button
+                className="primary-btn btn-sm"
+                onClick={() => {
+                  const usedLeagues = new Set<string>();
+                  const best3: MatchWithPredictionDto[] = [];
+                  const pool = [...items]
+                    .filter((x) => x.match.status === "upcoming" && (x.match.sport !== "football" || (x.match.home.last5?.length ?? 0) > 0 || (x.match.away.last5?.length ?? 0) > 0 || Boolean(x.marketOdds)))
+                    .sort((a, b) => ((b.marketOdds?.sharpEdgePct ?? 0) * 3 + (b.marketOdds?.bestValuePct ?? 0) * 2 + b.prediction.bestPick.confidence) - ((a.marketOdds?.sharpEdgePct ?? 0) * 3 + (a.marketOdds?.bestValuePct ?? 0) * 2 + a.prediction.bestPick.confidence));
+                  for (const x of pool) {
+                    const lk = `${x.match.sport}|${x.match.league}`;
+                    if (usedLeagues.has(lk)) continue;
+                    usedLeagues.add(lk);
+                    best3.push(x);
+                    if (best3.length >= 3) break;
+                  }
+                  if (best3.length > 0) {
+                    setSlip(best3.map((entry) => ({
+                      id: entry.match.id,
+                      matchup: `${entry.match.home.name} vs ${entry.match.away.name}`,
+                      league: entry.match.league,
+                      pick: entry.prediction.bestPick.label,
+                      fairOdd: entry.prediction.bestPick.fairOdd,
+                      confidence: entry.prediction.bestPick.confidence,
+                      refNote: entry.match.referee.name
+                    })));
+                    setSlipOpen(true);
+                  }
+                }}
+              >
+                {lang === "el" ? "⚡ Φτιάξε 3άδα Value" : "⚡ Build 3-Leg Value"}
               </button>
             </div>
             {briefing && (

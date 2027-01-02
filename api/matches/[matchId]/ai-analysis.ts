@@ -19,11 +19,12 @@ export default async function handler(req: any, res: any) {
   const isEl = String(req.query?.lang ?? "el").toLowerCase() !== "en";
   const lang = isEl ? "el" : "en";
   const refresh = String(req.query?.refresh ?? "false") === "true";
+  const question = String(req.query?.q ?? "").trim().slice(0, 200);
 
   const sql = getSql();
   const cronSecret = process.env.CRON_SECRET;
   const isCronAuth = Boolean(cronSecret && String(req.headers?.authorization ?? "") === `Bearer ${cronSecret}`);
-  if (sql) {
+  if (sql && !question) {
     try {
       await ensureTables();
       const cached = await sql`SELECT "Mode", "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${matchId} AND "Lang" = ${lang} LIMIT 1`;
@@ -136,7 +137,11 @@ export default async function handler(req: any, res: any) {
         injuries
       };
       const isLive = m.status === "live";
-      const prompt = isEl
+      const prompt = question
+        ? (isEl
+            ? `Είσαι επαγγελματίας αναλυτής στοιχήματος του EdgePulse. Απάντησε ΣΥΝΤΟΜΑ (2-4 προτάσεις σε συνεχόμενο κειμενάκι, ΟΧΙ bullets) στην ερώτηση χρήστη "${question}" βάσει των live δεδομένων του αγώνα (συμπεριλαμβανομένων απουσιών, φόρμας, Elo, διαιτητή, live stats, προπονητών, αγοράς). Επέστρεψε ΜΟΝΟ JSON: {"tag":"Solid","confidenceAdjust":0,"summary":"απάντηση","bullets":[],"risks":[],"verdict":"${isLive ? "Live παρακολούθηση" : "Απάντηση"}"}.\n\n${JSON.stringify(payloadObj)}`
+            : `You are EdgePulse's sharp betting analyst. Answer briefly (2-4 flowing sentences, NO bullets) the user question "${question}" using the match JSON. Return ONLY JSON: {"tag":"Solid","confidenceAdjust":0,"summary":"answer","bullets":[],"risks":[],"verdict":"Answer"}.\n\n${JSON.stringify(payloadObj)}`)
+        : isEl
         ? `Είσαι κορυφαίος επαγγελματίας αναλυτής στοιχήματος του EdgePulse. ΜΗΝ αλλάξεις τα μαθηματικά. Αν έχεις πρόσβαση σε Google Search, έλεγξε γρήγορα πρόσφατες δηλώσεις προπονητών/ειδήσεις τελευταίας στιγμής. Εξέτασε αναλυτικά:
 1) Απουσίες/τραυματισμούς βασικών παικτών (injuries)
 2) Κρισιμότητα αγώνα / κατηγορία (tier, βαθμολογικό κίνητρο, κύπελλο/φιλικό)
@@ -230,8 +235,8 @@ ${isLive ? "7) LIVE ΕΞΕΛΙΞΗ: Ο αγώνας είναι ήδη LIVE! Αν
     };
   }
 
-  // Only cache REAL Gemini Flash analyses — never poison cache with transient rules fallbacks!
-  if (sql && result.mode === "gemini") {
+  // Only cache REAL Gemini Flash analyses (not Q&A and never transient rules fallbacks!)
+  if (sql && result.mode === "gemini" && !question) {
     try {
       await sql`INSERT INTO ai_analyses ("MatchId", "Lang", "Mode", "PayloadJson", "UpdatedAt")
         VALUES (${matchId}, ${lang}, ${result.mode}, ${JSON.stringify(result)}, now())

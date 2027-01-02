@@ -160,13 +160,30 @@ const COUNTRY_EL: Record<string, string> = {
   jordan: "Ιορδανία", kuwait: "Κουβέιτ", bahrain: "Μπαχρέιν", oman: "Ομάν",
   egypt: "Αίγυπτος", morocco: "Μαρόκο", tunisia: "Τυνησία", algeria: "Αλγερία",
   nigeria: "Νιγηρία", ghana: "Γκάνα", senegal: "Σενεγάλη", cameroon: "Καμερούν",
-  "ivory coast": "Ακτή Ελεφαντοστού", "south africa": "Νότια Αφρική", tanzania: "Τανζανία",
-  kenya: "Κένυα", gabon: "Γκαμπόν", angola: "Ανγκόλα", zambia: "Ζάμπια",
-  europe: "Ευρώπη", world: "Κόσμος"
+  "ivory coast": "Ακτή Ελεφαντοστού", "cote d ivoire": "Ακτή Ελεφαντοστού", "south africa": "Νότια Αφρική",
+  tanzania: "Τανζανία", kenya: "Κένυα", gabon: "Γκαμπόν", angola: "Ανγκόλα", zambia: "Ζάμπια",
+  zimbabwe: "Ζιμπάμπουε", uganda: "Ουγκάντα", rwanda: "Ρουάντα", ethiopia: "Αιθιοπία",
+  libya: "Λιβύη", sudan: "Σουδάν", mali: "Μάλι", guinea: "Γουινέα", "burkina faso": "Μπουρκίνα Φάσο",
+  congo: "Κονγκό", "dr congo": "ΛΔ Κονγκό", "congo dr": "ΛΔ Κονγκό", botswana: "Μποτσουάνα",
+  namibia: "Ναμίμπια", mozambique: "Μοζαμβίκη", madagascar: "Μαδαγασκάρη",
+  gambia: "Γκάμπια", "sierra leone": "Σιέρα Λεόνε", liberia: "Λιβερία", togo: "Τόγκο", benin: "Μπενίν",
+  niger: "Νίγηρας", burundi: "Μπουρούντι", malawi: "Μαλάουι", belarus: "Λευκορωσία",
+  moldova: "Μολδαβία", kazakhstan: "Καζακστάν", uzbekistan: "Ουζμπεκιστάν", kosovo: "Κόσοβο",
+  "san marino": "Άγιος Μαρίνος", liechtenstein: "Λιχτενστάιν", monaco: "Μονακό",
+  lebanon: "Λίβανος", syria: "Συρία", palestine: "Παλαιστίνη", yemen: "Υεμένη",
+  "korea republic": "Νότια Κορέα", "hong kong": "Χονγκ Κονγκ", singapore: "Σιγκαπούρη",
+  taiwan: "Ταϊβάν", "chinese taipei": "Ταϊβάν", philippines: "Φιλιππίνες", myanmar: "Μιανμάρ",
+  nepal: "Νεπάλ", bangladesh: "Μπανγκλαντές", "sri lanka": "Σρι Λάνκα", pakistan: "Πακιστάν",
+  kyrgyzstan: "Κιργιστάν", tajikistan: "Τατζικιστάν", turkmenistan: "Τουρκμενιστάν",
+  mongolia: "Μογγολία", "el salvador": "Ελ Σαλβαδόρ", nicaragua: "Νικαράγουα",
+  "dominican republic": "Δομινικανή Δημοκρατία", cuba: "Κούβα", haiti: "Αϊτή",
+  barbados: "Μπαρμπάντος", suriname: "Σουρινάμ", guyana: "Γουιάνα", "trinidad and tobago": "Τρινιδάδ & Τομπάγκο",
+  curacao: "Κουρασάο", aruba: "Αρούμπα", bermuda: "Βερμούδες", "puerto rico": "Πουέρτο Ρίκο",
+  "south-africa": "Νότια Αφρική", europe: "Ευρώπη", world: "Κόσμος"
 };
 
 export function localizeCountry(country: string, lang: Lang): string {
   if (lang !== "el" || !country) return country;
-  const norm = country.replace(/-/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  const norm = country.replace(/[-_]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
   return COUNTRY_EL[norm] ?? country;
 }

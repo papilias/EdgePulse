@@ -70,9 +70,11 @@ export async function fetchAiAnalysis(
   matchId: string,
   date: string,
   lang: Lang,
-  refresh = false
+  refresh = false,
+  question = ""
 ): Promise<AiAnalysisDto> {
   const params = new URLSearchParams({ date, lang, refresh: String(refresh) });
+  if (question.trim()) params.set("q", question.trim());
   const res = await fetch(`${BASE}/matches/${encodeURIComponent(matchId)}/ai-analysis?${params.toString()}`, {
     method: "POST"
   });

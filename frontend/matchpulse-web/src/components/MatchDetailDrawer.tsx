@@ -92,6 +92,21 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
   const [centerLoading, setCenterLoading] = useState(false);
   const [ai, setAi] = useState<AiAnalysisDto | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiQuestion, setAiQuestion] = useState("");
+  const [aiAnswer, setAiAnswer] = useState<string | null>(null);
+  const [aiAsking, setAiAsking] = useState(false);
+
+  async function askAiQuestion() {
+    const q = aiQuestion.trim();
+    if (!q || aiAsking) return;
+    setAiAsking(true);
+    try {
+      const res = await fetchAiAnalysis(m.id, m.date, lang, true, q);
+      setAiAnswer(res.summary);
+    } finally {
+      setAiAsking(false);
+    }
+  }
   const [mcResult, setMcResult] = useState<{
     runs: number;
     homePct: number;
@@ -606,6 +621,24 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                         ))}
                       </div>
                     )}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                  <input
+                    type="text"
+                    value={aiQuestion}
+                    onChange={(e) => setAiQuestion(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") void askAiQuestion(); }}
+                    placeholder={lang === "el" ? "Ρώτησε το AI για αυτό το ματς (π.χ. Αξίζει το GG;)" : "Ask AI about this match (e.g. Is BTTS worth it?)"}
+                    style={{ flex: 1, background: "var(--bg-input)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 8, padding: "6px 10px", fontSize: 12 }}
+                  />
+                  <button className="ghost-btn btn-sm" onClick={() => void askAiQuestion()} disabled={aiAsking || !aiQuestion.trim()}>
+                    {aiAsking ? "..." : (lang === "el" ? "Ερώτηση" : "Ask")}
+                  </button>
+                </div>
+                {aiAnswer && (
+                  <div style={{ marginTop: 8, fontSize: 12, color: "var(--text-secondary)", background: "rgba(16,185,129,0.06)", border: "1px solid rgba(16,185,129,0.22)", borderRadius: 8, padding: "8px 10px", lineHeight: 1.55 }}>
+                    <strong style={{ color: "var(--primary-glow)" }}>AI Q&A:</strong> {aiAnswer}
                   </div>
                 )}
               </div>
