@@ -113,12 +113,15 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
   const doc = await fetchJsonSafe(`https://v3.football.api-sports.io/fixtures?date=${dateStr}&timezone=Europe/Athens`, headers);
   const ms = Date.now() - t0;
   const resp: any[] = Array.isArray(doc?.response) ? doc.response : [];
+  // Sort by league priority FIRST so top leagues (UCL, EPL, La Liga, Serie A, Bundesliga, Ligue 1, Greece, etc.)
+  // ALWAYS receive real Last-5 stats before any lower-division or friendly fixture consumes fetch caps!
+  resp.sort((a, b) => (FB_PRIORITY[a?.league?.name] ?? 50) - (FB_PRIORITY[b?.league?.name] ?? 50));
   const matches: any[] = [];
   let teamFetches = 0;
   let espnScheduleUsed = 0;
-  const maxEspnSchedule = 40;
+  const maxEspnSchedule = 120;
   let sdbFetches = 0;
-  const maxSdbFetches = 12;
+  const maxSdbFetches = 24;
 
   // 1. Preload ALL cached football teams from Neon DB (free, instant, any provider)
   const cachedByName = new Map<string, any>();
@@ -164,7 +167,7 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
     return null;
   };
 
-  async function resolveTeam(teamId: number, teamName: string) {
+  async function resolveTeam(teamId: number, teamName: string, leaguePriority = 50) {
     const pre = cachedByName.get(teamName.toLowerCase());
     if (pre) return pre;
 
@@ -237,7 +240,7 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
         }
       } catch { /* ignore cache read error */ }
     }
-    if (teamId > 0 && teamFetches < 6) {
+    if (teamId > 0 && teamFetches < 6 && leaguePriority <= 15) {
       teamFetches++;
       const tDoc = await fetchJsonSafe(`https://v3.football.api-sports.io/fixtures?team=${teamId}&last=5&status=FT`, headers);
       const tResp: any[] = Array.isArray(tDoc?.response) ? tDoc.response : [];
@@ -348,14 +351,15 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
     const refName = typeof fix.referee === "string" && fix.referee.trim() ? fix.referee.trim() : "Referee TBA";
 
     const leagueName = league.name ?? "Football";
+    const leaguePrio = FB_PRIORITY[leagueName] ?? 50;
     const cleanCountry = String(country).replace(/-/g, " ");
     matches.push({
       id: `apifb-${fix.id}`, sport: "football", league: leagueName,
       leagueSlug: `apifb.${league.id ?? 0}`, country: cleanCountry, flag: getFlag(country), tier: inferTier(leagueName),
       date: dateStr, time: toAthensTime(fix.date), status, minute, score,
       venue: fix.venue?.name ?? `${homeName} Stadium`,
-      home: { ...(await resolveTeam(Number(teams.home?.id ?? 0), homeName)), logoUrl: teams.home?.logo ?? undefined },
-      away: { ...(await resolveTeam(Number(teams.away?.id ?? 0), awayName)), logoUrl: teams.away?.logo ?? undefined },
+      home: { ...(await resolveTeam(Number(teams.home?.id ?? 0), homeName, leaguePrio)), logoUrl: teams.home?.logo ?? undefined },
+      away: { ...(await resolveTeam(Number(teams.away?.id ?? 0), awayName, leaguePrio)), logoUrl: teams.away?.logo ?? undefined },
       referee: defaultFootballRef(refName, country),
       h2h: [],
       origin: { mode: "LIVE", fixtureSource: "API-Football v3", statsSource: "Real Last-5 (Neon cached)", refereeSource: refName.includes("TBA") ? "Referee TBA" : "API-Football v3" }

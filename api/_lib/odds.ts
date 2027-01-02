@@ -108,18 +108,22 @@ export function matchOdds(m: any, p: any, events: OddsEvent[]) {
 
   let bestValuePct: number | undefined;
   let bestValueSide: string | undefined;
-  const check = (side: string, prob: number, odd?: number) => {
-    if (!odd || odd <= 1.01 || prob <= 0.01) return;
-    const ev = Math.round((prob * odd - 1) * 1000) / 10;
-    if (bestValuePct === undefined || ev > bestValuePct) {
-      bestValuePct = ev;
-      bestValueSide = side;
-    }
-  };
+  // NEVER compare pre-match model probabilities against in-play / finished odds!
+  if (m.status === "upcoming") {
+    const check = (side: string, prob: number, odd?: number) => {
+      if (!odd || odd <= 1.01 || odd > 25 || prob <= 0.01) return;
+      const ev = Math.round((prob * odd - 1) * 1000) / 10;
+      if (ev < -90 || ev > 45) return; // Sanity guard against stale/outlier lines
+      if (bestValuePct === undefined || ev > bestValuePct) {
+        bestValuePct = ev;
+        bestValueSide = side;
+      }
+    };
 
-  check("1", p.homeProb, hit.bestHome);
-  if (m.sport === "football") check("X", p.drawProb, hit.bestDraw);
-  check("2", p.awayProb, hit.bestAway);
+    check("1", p.homeProb, hit.bestHome);
+    if (m.sport === "football") check("X", p.drawProb, hit.bestDraw);
+    check("2", p.awayProb, hit.bestAway);
+  }
 
   const r2 = (v?: number) => (v !== undefined ? Math.round(v * 100) / 100 : undefined);
   return {
