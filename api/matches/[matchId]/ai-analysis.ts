@@ -26,10 +26,10 @@ export default async function handler(req: any, res: any) {
   if (sql) {
     try {
       await ensureTables();
-      const cached = await sql`SELECT "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${matchId} AND "Lang" = ${lang} LIMIT 1`;
-      if (cached.length > 0) {
+      const cached = await sql`SELECT "Mode", "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${matchId} AND "Lang" = ${lang} LIMIT 1`;
+      if (cached.length > 0 && String(cached[0].Mode) === "gemini") {
         const ageMs = Date.now() - new Date(cached[0].UpdatedAt).getTime();
-        const allowRefresh = refresh && (isCronAuth || ageMs > 5 * 60_000);
+        const allowRefresh = refresh && (isCronAuth || ageMs > 60_000);
         if (!allowRefresh && ageMs < 4 * 3600_000) {
           const dto = JSON.parse(String(cached[0].PayloadJson));
           return res.status(200).json({ ...dto, cached: true });
@@ -67,14 +67,16 @@ export default async function handler(req: any, res: any) {
   let homeElo: number | null = null;
   let awayElo: number | null = null;
   let leagueBaseline: any = null;
+  let coaches: string[] = [];
   if (sql) {
     try {
       const hKey = `${m.sport}|${String(m.home.name).trim()}`;
       const aKey = `${m.sport}|${String(m.away.name).trim()}`;
       const lKey = `${m.sport}|${String(m.league).trim()}`;
-      const [eRows, bRows] = await Promise.all([
+      const [eRows, bRows, mcRows] = await Promise.all([
         sql`SELECT "Key","Elo" FROM team_elo WHERE "Key" IN (${hKey}, ${aKey})`,
-        sql`SELECT "AvgTotal","Over25Pct","BttsPct","Games" FROM league_baselines WHERE "Key" = ${lKey} LIMIT 1`
+        sql`SELECT "AvgTotal","Over25Pct","BttsPct","Games" FROM league_baselines WHERE "Key" = ${lKey} LIMIT 1`,
+        sql`SELECT "PayloadJson" FROM team_stats_cache WHERE "Key" = ${`mc:${matchId}`} LIMIT 1`
       ]);
       for (const er of eRows) {
         if (String(er.Key) === hKey) homeElo = Number(er.Elo);
@@ -86,6 +88,10 @@ export default async function handler(req: any, res: any) {
           avgTotal: Number(bRows[0].AvgTotal),
           ...(m.sport === "football" ? { over25Pct: Number(bRows[0].Over25Pct), bttsPct: Number(bRows[0].BttsPct) } : {})
         };
+      }
+      if (mcRows.length > 0) {
+        const mc = JSON.parse(String(mcRows[0].PayloadJson));
+        coaches = (mc?.lineups ?? []).map((l: any) => l?.coach ? `${l.team}: ${l.coach}` : "").filter(Boolean);
       }
     } catch { /* ignore */ }
   }
@@ -116,26 +122,29 @@ export default async function handler(req: any, res: any) {
         homeDiscipline: { yellowAvg: m.home.yellowAvg, redAvg: m.home.redAvg, foulsAvg: m.home.foulsAvg },
         awayDiscipline: { yellowAvg: m.away.yellowAvg, redAvg: m.away.redAvg, foulsAvg: m.away.foulsAvg },
         referee: refInfo,
+        coaches: coaches.length > 0 ? coaches : "TBA",
         h2h: (m.h2h ?? []).slice(0, 4),
         marketOdds: mo ?? null,
         injuries
       };
+      const isLive = m.status === "live";
       const prompt = isEl
-        ? `Είσαι κορυφαίος επαγγελματίας αναλυτής στοιχήματος του EdgePulse. ΜΗΝ αλλάξεις τα μαθηματικά και ΜΗΝ επινοήσεις στατιστικά που δεν υπάρχουν στο JSON. Εξέτασε αναλυτικά:
+        ? `Είσαι κορυφαίος επαγγελματίας αναλυτής στοιχήματος του EdgePulse. ΜΗΝ αλλάξεις τα μαθηματικά και ΜΗΝ επινοήσεις στατιστικά ή δηλώσεις που δεν γνωρίζεις. Εξέτασε αναλυτικά:
 1) Απουσίες/τραυματισμούς βασικών παικτών (injuries)
 2) Κρισιμότητα αγώνα / κατηγορία (tier, βαθμολογικό κίνητρο, κύπελλο/φιλικό)
 3) Αν πρόκειται για ντέρμπι/μεγάλη αντιπαλότητα (αυξημένα φάουλ, κάρτες, νευρικότητα, κίνδυνος κόκκινης)
-4) Προφίλ διαιτητή (αυστηρός/επιεικής, κάρτες/φάουλ/πέναλτι — ΜΟΝΟ αν statsVerified=true)
-5) Περίεργα συμβάντα στα τελευταία ματς (μεγάλες διακυμάνσεις σκορ, αστάθεια, σκληρό παιχνίδι, διακοπές αν υπάρχουν)
-6) Αξία αγοράς (+EV vs fair odd, steam moves)
-Επέστρεψε αυστηρά έγκυρο JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary (3-4 περιεκτικές προτάσεις στα ελληνικά), bullets (4-6 σύντομα bullets), risks (2-3 συγκεκριμένοι κίνδυνοι), verdict ('Παίζεται'|'Περίμενε ενδεκάδες'|'Skip').\n\n${JSON.stringify(payloadObj)}`
-        : `You are EdgePulse's sharp betting analyst. Do NOT alter model math or invent stats missing from JSON. Evaluate: (1) key injuries/absences, (2) match stakes/tier, (3) derby/rivalry intensity (cards/fouls/red risk), (4) referee strictness (only if statsVerified=true), (5) recent match anomalies/swings, (6) market odds value (+EV vs fair odd). Return strict JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary (3-4 sentences), bullets (4-6), risks (2-3), verdict ('Play'|'Wait for lineups'|'Skip').\n\n${JSON.stringify(payloadObj)}`;
+4) Προπονητές & τακτική φιλοσοφία (επιθετικό vs αμυντικό στυλ, pressing — αν είναι γνωστοί οι coaches)
+5) Προφίλ διαιτητή (αυστηρός/επιεικής, κάρτες/φάουλ/πέναλτι — ΜΟΝΟ αν statsVerified=true)
+6) Περίεργα συμβάντα στα τελευταία ματς (διακυμάνσεις σκορ, αστάθεια, σκληρό παιχνίδι) & αξία αγοράς (+EV, steam moves)
+${isLive ? "ΠΡΟΣΟΧΗ: Ο αγώνας είναι ήδη LIVE — ΜΗΝ γράψεις 'Περίμενε ενδεκάδες'!" : ""}
+Επέστρεψε αυστηρά έγκυρο JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary (3-4 περιεκτικές προτάσεις στα ελληνικά), bullets (4-6 σύντομα bullets), risks (2-3 συγκεκριμένοι κίνδυνοι), verdict (${isLive ? "'Live παρακολούθηση'|'Προσοχή'|'Skip'" : "'Παίζεται'|'Περίμενε ενδεκάδες'|'Skip'"}).\n\n${JSON.stringify(payloadObj)}`
+        : `You are EdgePulse's sharp betting analyst. Do NOT alter model math or invent stats/quotes. Evaluate: (1) key injuries, (2) match stakes/tier, (3) derby intensity (cards/fouls/red risk), (4) coach tactical style (attacking vs defensive if known), (5) referee strictness (only if statsVerified=true), (6) recent match anomalies & market value. ${isLive ? "NOTE: Match is LIVE — do NOT say 'Wait for lineups'!" : ""} Return strict JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary (3-4 sentences), bullets (4-6), risks (2-3), verdict (${isLive ? "'Live watch'|'Caution'|'Skip'" : "'Play'|'Wait for lineups'|'Skip'"}).\n\n${JSON.stringify(payloadObj)}`;
 
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.25 } }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(20000)
       });
       if (r.ok) {
         const doc = await r.json();
@@ -157,26 +166,41 @@ export default async function handler(req: any, res: any) {
   }
 
   if (!result) {
-    const hasLast5 = (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0;
+    const hasLast5 = (m.home.last5?.length ?? 0) > 0 || (m.away.last5?.length ?? 0) > 0 || (m.home.form?.length ?? 0) > 0 || (m.away.form?.length ?? 0) > 0;
+    const isLive = m.status === "live";
+    const isFin = m.status === "finished";
     const bullets: string[] = [];
     const risks: string[] = [];
     if (hasLast5) bullets.push(isEl ? `Φόρμα (Last-5): ${m.home.shortName} [${(m.home.form ?? []).join("")}] vs ${m.away.shortName} [${(m.away.form ?? []).join("")}].` : `Form (Last-5): ${m.home.shortName} [${(m.home.form ?? []).join("")}] vs ${m.away.shortName} [${(m.away.form ?? []).join("")}].`);
+    if (homeElo !== null && awayElo !== null) bullets.push(isEl ? `Elo Rating: ${m.home.shortName} ${homeElo} vs ${m.away.shortName} ${awayElo} (Δ ${homeElo - awayElo >= 0 ? "+" : ""}${Math.round((homeElo - awayElo) * 10) / 10}).` : `Elo: ${m.home.shortName} ${homeElo} vs ${m.away.shortName} ${awayElo}.`);
     if (mo?.bestValuePct >= 4) bullets.push(isEl ? `Θετικό +EV: +${mo.bestValuePct}% (${mo.bestValueSide}).` : `Positive +EV: +${mo.bestValuePct}% (${mo.bestValueSide}).`);
     if (mo?.sharpEdgePct >= 2 && mo?.sharpBook) bullets.push(isEl ? `No-Vig Edge vs ${mo.sharpBook}: +${mo.sharpEdgePct}% (${mo.sharpEdgeSide}).` : `No-Vig Edge vs ${mo.sharpBook}: +${mo.sharpEdgePct}% (${mo.sharpEdgeSide}).`);
     if (injuries.length > 0) bullets.push(isEl ? `Απουσίες (${injuries.length}): ${injuries.slice(0, 3).join(" • ")}.` : `Absences (${injuries.length}): ${injuries.slice(0, 3).join(" • ")}.`);
     if (!hasLast5) risks.push(isEl ? "Λείπουν ακόμα πραγματικά Last-5 στατιστικά." : "Real Last-5 stats are not available yet.");
     if (risks.length === 0) risks.push(isEl ? "Φυσιολογική διακύμανση — τήρησε bankroll management." : "Normal variance — use bankroll management.");
     const tag = !hasLast5 && !mo ? "Skip" : (mo?.bestValuePct >= 6 || mo?.sharpEdgePct >= 3) ? "High Value" : p.bestPick?.confidence >= 65 ? "Solid" : "Trap Game";
+    const verdict = tag === "Skip"
+      ? "Skip"
+      : isLive
+        ? (isEl ? "Live παρακολούθηση" : "Live watch")
+        : isFin
+          ? (isEl ? "Ολοκληρώθηκε" : "Finished")
+          : tag === "Trap Game"
+            ? (isEl ? "Περίμενε ενδεκάδες" : "Wait for lineups")
+            : (isEl ? "Παίζεται" : "Play");
     result = {
       matchId, mode: "rules", tag, confidenceAdjust: hasLast5 ? 0 : -6,
-      summary: isEl ? `Αξιολόγηση για «${p.bestPick?.label}» (${p.bestPick?.confidence}%, fair @${Number(p.bestPick?.fairOdd ?? 0).toFixed(2)}).` : `Assessment for ${p.bestPick?.label} (${p.bestPick?.confidence}%).`,
+      summary: isEl
+        ? `${isLive && m.score ? `Live (${m.minute ?? "LIVE"}): ${m.score.home}-${m.score.away}. ` : ""}Αξιολόγηση για «${p.bestPick?.label}» (${p.bestPick?.confidence}%, fair @${Number(p.bestPick?.fairOdd ?? 0).toFixed(2)}) με xG ${p.expectedHome} - ${p.expectedAway}.`
+        : `${isLive && m.score ? `Live (${m.minute ?? "LIVE"}): ${m.score.home}-${m.score.away}. ` : ""}Assessment for ${p.bestPick?.label} (${p.bestPick?.confidence}%, fair @${Number(p.bestPick?.fairOdd ?? 0).toFixed(2)}).`,
       bullets, risks, injuries,
-      verdict: tag === "Skip" ? "Skip" : tag === "Trap Game" ? (isEl ? "Περίμενε ενδεκάδες" : "Wait for lineups") : (isEl ? "Παίζεται" : "Play"),
+      verdict,
       updatedAt: new Date().toISOString(), cached: false
     };
   }
 
-  if (sql) {
+  // Only cache REAL Gemini Flash analyses — never poison cache with transient rules fallbacks!
+  if (sql && result.mode === "gemini") {
     try {
       await sql`INSERT INTO ai_analyses ("MatchId", "Lang", "Mode", "PayloadJson", "UpdatedAt")
         VALUES (${matchId}, ${lang}, ${result.mode}, ${JSON.stringify(result)}, now())
