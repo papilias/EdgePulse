@@ -359,7 +359,10 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
     const status = ["FT", "AET", "PEN", "AWD", "WO"].includes(stShort) ? "finished"
       : ["1H", "2H", "HT", "ET", "BT", "P", "LIVE", "INT"].includes(stShort) ? "live" : "upcoming";
     const minute = status === "live" ? (stShort === "HT" ? "HT" : fix.status?.elapsed ? `${fix.status.elapsed}'` : "LIVE") : null;
-    const score = status !== "upcoming" ? { home: Number(item.goals?.home ?? 0), away: Number(item.goals?.away ?? 0) } : null;
+    const rawHg = item.goals?.home;
+    const rawAg = item.goals?.away;
+    const hasScore = rawHg !== null && rawHg !== undefined && rawAg !== null && rawAg !== undefined;
+    const score = status !== "upcoming" && hasScore ? { home: Number(rawHg), away: Number(rawAg) } : null;
     const country = league.country ?? "World";
     const homeName = teams.home?.name ?? "Home";
     const awayName = teams.away?.name ?? "Away";

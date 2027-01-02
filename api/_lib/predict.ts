@@ -54,12 +54,15 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
   const baseHomeXg = clamp((1.42 + strDiff * 0.55) * leagueScale, 0.55, 3.1);
   const baseAwayXg = clamp((1.18 - strDiff * 0.45) * leagueScale, 0.45, 2.7);
   const refIsReal = !r.isEstimated && !r.statsEstimated;
-  const hXgFor = h.xgForAvg > 0 ? h.xgForAvg : h.goalsForAvg;
-  const aXgFor = a.xgForAvg > 0 ? a.xgForAvg : a.goalsForAvg;
-  const hXgAg = h.xgAgainstAvg > 0 ? h.xgAgainstAvg : h.goalsAgainstAvg;
-  const aXgAg = a.xgAgainstAvg > 0 ? a.xgAgainstAvg : a.goalsAgainstAvg;
-  const rawHomeXg = (hXgFor * 0.58 + h.goalsForAvg * 0.42) * 0.55 + (aXgAg * 0.58 + a.goalsAgainstAvg * 0.42) * 0.45;
-  const rawAwayXg = (aXgFor * 0.58 + a.goalsForAvg * 0.42) * 0.55 + (hXgAg * 0.58 + h.goalsAgainstAvg * 0.42) * 0.45;
+  const hHasReal = Array.isArray(h.last5) && h.last5.length > 0;
+  const aHasReal = Array.isArray(a.last5) && a.last5.length > 0;
+  const hasAnyReal = hHasReal || aHasReal;
+  const hXgFor = hHasReal ? (h.xgForAvg > 0 ? h.xgForAvg : h.goalsForAvg) : 1.35;
+  const aXgFor = aHasReal ? (a.xgForAvg > 0 ? a.xgForAvg : a.goalsForAvg) : 1.15;
+  const hXgAg = hHasReal ? (h.xgAgainstAvg > 0 ? h.xgAgainstAvg : h.goalsAgainstAvg) : 1.25;
+  const aXgAg = aHasReal ? (a.xgAgainstAvg > 0 ? a.xgAgainstAvg : a.goalsAgainstAvg) : 1.25;
+  const rawHomeXg = (hXgFor * 0.58 + (hHasReal ? h.goalsForAvg : 1.35) * 0.42) * 0.55 + (aXgAg * 0.58 + (aHasReal ? a.goalsAgainstAvg : 1.25) * 0.42) * 0.45;
+  const rawAwayXg = (aXgFor * 0.58 + (aHasReal ? a.goalsForAvg : 1.15) * 0.42) * 0.55 + (hXgAg * 0.58 + (hHasReal ? h.goalsAgainstAvg : 1.25) * 0.42) * 0.45;
 
   let lamH = (baseHomeXg * (1 - formW) + rawHomeXg * formW) * homeMult;
   let lamA = (baseAwayXg * (1 - formW) + rawAwayXg * formW) * clamp(2 - homeMult + 0.02, 0.78, 1.02);
@@ -168,15 +171,27 @@ function computeFootball(m: any, formW: number, homeMult: number, refW: number, 
   const best = [...candidates].sort((x, y) => y.score - x.score)[0];
   const refAlert = refIsReal ? (r.yellowPerGame >= 5.4 ? "cards" : r.penaltiesPerGame >= 0.4 ? "pen" : null) : null;
 
+  const bothReal = hHasReal && aHasReal;
+  const confPenalty = bothReal ? 1 : hasAnyReal ? 0.88 : 0.72;
+  const finalConf = Math.max(42, Math.round(calibratedConf(best.prob) * confPenalty));
+
   return {
     sport: "football",
+    hasRealStats: bothReal,
+    partialStats: hasAnyReal && !bothReal,
     expectedHome: r2(lamH), expectedAway: r2(lamA), expectedTotal: r2(lamH + lamA),
     homeProb: pHome, drawProb: pDraw, awayProb: pAway,
     fairOdds: { home: fairOdd(pHome), draw: fairOdd(pDraw), away: fairOdd(pAway) },
-    bestPick: { category: best.category, label: best.label, shortLabel: best.shortLabel, prob: best.prob, confidence: calibratedConf(best.prob), fairOdd: fairOdd(best.prob), reason: best.reason },
+    bestPick: { category: best.category, label: best.label, shortLabel: best.shortLabel, prob: best.prob, confidence: finalConf, fairOdd: fairOdd(best.prob), reason: best.reason },
     candidates, refAlert,
     over15: pO15, over25: pO25, over35: pO35, bttsYes: pBtts, bttsNo: 1 - pBtts,
-    expCorners, over95CornersProb, expYellows, over45CardsProb, expFouls, penProb, ahLine,
+    expCorners: hasRealCorners ? expCorners : 0,
+    over95CornersProb: hasRealCorners ? over95CornersProb : 0,
+    expYellows: hasRealYellows || refIsReal ? expYellows : 0,
+    over45CardsProb: hasRealYellows || refIsReal ? over45CardsProb : 0,
+    expFouls: refIsReal ? expFouls : 0,
+    penProb: refIsReal ? penProb : 0,
+    ahLine,
     topScores, matrix
   };
 }

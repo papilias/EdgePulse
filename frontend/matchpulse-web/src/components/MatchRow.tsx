@@ -124,20 +124,28 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
       </div>
 
       <div className="match-prob-col">
-        <div className="prob-labels">
-          <span>1 <strong>{hPct}%</strong></span>
-          {isFb ? <span>X <strong>{dPct}%</strong></span> : <span style={{ color: "var(--text-muted)" }}>ML</span>}
-          <span>2 <strong>{aPct}%</strong></span>
-        </div>
-        <div className="prob-bar">
-          <div className="pb-home" style={{ width: `${hPct}%` }} />
-          {isFb && <div className="pb-draw" style={{ width: `${dPct}%` }} />}
-          <div className="pb-away" style={{ width: `${aPct}%` }} />
-        </div>
-        <div className="proj-score-line">
-          <span>{isFb ? "xG" : "Proj"}: {p.expectedHome} - {p.expectedAway}</span>
-          <span>{isFb ? `O2.5 ${Math.round(p.over25 * 100)}%` : `Tot ${p.expectedTotal}`}</span>
-        </div>
+        {isFb && (m.home.last5?.length ?? 0) === 0 && (m.away.last5?.length ?? 0) === 0 && !item.marketOdds ? (
+          <div style={{ fontSize: 11.5, color: "var(--text-muted)", fontStyle: "italic", padding: "6px 0" }}>
+            {lang === "el" ? "Χωρίς πραγματικά δεδομένα ακόμα" : "No real data yet"}
+          </div>
+        ) : (
+          <>
+            <div className="prob-labels">
+              <span>1 <strong>{hPct}%</strong></span>
+              {isFb ? <span>X <strong>{dPct}%</strong></span> : <span style={{ color: "var(--text-muted)" }}>ML</span>}
+              <span>2 <strong>{aPct}%</strong></span>
+            </div>
+            <div className="prob-bar">
+              <div className="pb-home" style={{ width: `${hPct}%` }} />
+              {isFb && <div className="pb-draw" style={{ width: `${dPct}%` }} />}
+              <div className="pb-away" style={{ width: `${aPct}%` }} />
+            </div>
+            <div className="proj-score-line">
+              <span>{isFb ? "xG" : "Proj"}: {p.expectedHome} - {p.expectedAway}</span>
+              <span>{isFb ? `O2.5 ${Math.round(p.over25 * 100)}%` : `Tot ${p.expectedTotal}`}</span>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="match-pred-col">
