@@ -6,22 +6,50 @@ function shortSurname(fullName: string): string {
   return last.length > 10 ? `${last.slice(0, 9)}.` : last;
 }
 
-function applySubs(lineup: TeamLineupDto, subs: SubstitutionDto[]) {
-  const teamSubs = subs.filter((s) => s.team.toLowerCase() === lineup.team.toLowerCase());
-  const replacedBy = new Map<string, string>();
-  for (const s of teamSubs) {
-    replacedBy.set(s.playerOut.toLowerCase(), s.playerIn);
+function normName(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\./g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function namesMatch(a: string, b: string): boolean {
+  const na = normName(a);
+  const nb = normName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const pa = na.split(" ");
+  const pb = nb.split(" ");
+  const la = pa[pa.length - 1];
+  const lb = pb[pb.length - 1];
+  if (la.length >= 3 && la === lb) {
+    // Match "T Devlin" with "Terry Devlin" (same initial + surname) or single-word surname
+    if (pa.length === 1 || pb.length === 1) return true;
+    return pa[0][0] === pb[0][0];
   }
+  return false;
+}
+
+function applySubs(lineup: TeamLineupDto, subs: SubstitutionDto[]) {
+  const tLow = lineup.team.toLowerCase();
+  const teamSubs = subs.filter((s) => s.team.toLowerCase() === tLow || s.team.toLowerCase().includes(tLow) || tLow.includes(s.team.toLowerCase()));
+  const sortedSubs = [...teamSubs].sort((a, b) => a.minute - b.minute);
+
   return lineup.startXi.map((pl) => {
     let curName = pl.name;
+    let curNum = pl.number;
     let isSub = false;
-    let guard = 0;
-    while (replacedBy.has(curName.toLowerCase()) && guard < 5) {
-      curName = replacedBy.get(curName.toLowerCase())!;
-      isSub = true;
-      guard++;
+    for (const s of sortedSubs) {
+      if (namesMatch(curName, s.playerOut) || (s.playerOutNumber && s.playerOutNumber === curNum && curNum > 0)) {
+        curName = s.playerIn;
+        if (s.playerInNumber && s.playerInNumber > 0) curNum = s.playerInNumber;
+        isSub = true;
+      }
     }
-    return { ...pl, name: curName, isSub };
+    return { ...pl, name: curName, number: curNum, isSub };
   });
 }
 
@@ -89,7 +117,13 @@ export function PitchLineups({
           {hNodes.map((n, i) => (
             <g key={`h-${i}`} transform={`translate(${n.x},${n.y})`}>
               <circle r="15" fill={homeColor || "#10b981"} stroke={n.isSub ? "#34d399" : "#ffffff"} strokeWidth={n.isSub ? 2.6 : 1.8} />
-              <text y="4" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="700">{n.isSub ? "⇄" : n.num}</text>
+              <text y="4" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="700">{n.num > 0 ? n.num : (n.isSub ? "⇄" : "")}</text>
+              {n.isSub && (
+                <g transform="translate(12,-12)">
+                  <circle r="7" fill="#059669" stroke="#ecfdf5" strokeWidth="1" />
+                  <text y="3" textAnchor="middle" fill="#fff" fontSize="8.5" fontWeight="800">⇄</text>
+                </g>
+              )}
               <text y="28" textAnchor="middle" fill={n.isSub ? "#6ee7b7" : "#f1f5f9"} fontSize="9.5" fontWeight="600">{n.name}</text>
             </g>
           ))}
@@ -97,7 +131,13 @@ export function PitchLineups({
           {aNodes.map((n, i) => (
             <g key={`a-${i}`} transform={`translate(${n.x},${n.y})`}>
               <circle r="15" fill={awayColor || "#38bdf8"} stroke={n.isSub ? "#34d399" : "#ffffff"} strokeWidth={n.isSub ? 2.6 : 1.8} />
-              <text y="4" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="700">{n.isSub ? "⇄" : n.num}</text>
+              <text y="4" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="700">{n.num > 0 ? n.num : (n.isSub ? "⇄" : "")}</text>
+              {n.isSub && (
+                <g transform="translate(12,-12)">
+                  <circle r="7" fill="#059669" stroke="#ecfdf5" strokeWidth="1" />
+                  <text y="3" textAnchor="middle" fill="#fff" fontSize="8.5" fontWeight="800">⇄</text>
+                </g>
+              )}
               <text y="28" textAnchor="middle" fill={n.isSub ? "#6ee7b7" : "#f1f5f9"} fontSize="9.5" fontWeight="600">{n.name}</text>
             </g>
           ))}
@@ -117,9 +157,9 @@ export function PitchLineups({
               {substitutions.map((s, i) => (
                 <tr key={i}>
                   <td style={{ fontFamily: "var(--mono)", color: "var(--primary-glow)" }}>{s.minute}&apos;</td>
-                  <td style={{ color: "var(--text-secondary)" }}>{s.team}</td>
-                  <td style={{ color: "#f87171" }}>↓ {s.playerOut}</td>
-                  <td style={{ color: "#34d399" }}>↑ {s.playerIn}</td>
+                  <td style={{ color: "var(--text-secondary)", fontWeight: 600 }}>{s.team}</td>
+                  <td style={{ color: "#f87171" }}>↓ {s.playerOutNumber ? `#${s.playerOutNumber} ` : ""}{s.playerOut}</td>
+                  <td style={{ color: "#34d399" }}>↑ {s.playerInNumber ? `#${s.playerInNumber} ` : ""}{s.playerIn}</td>
                 </tr>
               ))}
             </tbody>

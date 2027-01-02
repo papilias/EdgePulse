@@ -55,14 +55,51 @@ export default async function handler(req: any, res: any) {
       player: it.player?.name ?? "", team: it.team?.name ?? "", reason: it.player?.reason ?? "Out"
     })).filter((x: any) => x.player);
 
-    result.lineups = (lineupsDoc?.response ?? []).slice(0, 2).map((t: any) => ({
-      team: t.team?.name ?? "", formation: t.formation ?? "", coach: t.coach?.name ?? null,
-      startXi: (t.startXI ?? []).map((x: any) => ({ name: x.player?.name ?? "", number: Number(x.player?.number ?? 0), pos: x.player?.pos ?? "", grid: x.player?.grid ?? null }))
-    })).filter((l: any) => l.startXi.length > 0);
+    const numberByTeamPlayer = new Map<string, number>();
+    const findNum = (team: string, name: string): number | undefined => {
+      const tLow = team.toLowerCase();
+      const nLow = name.toLowerCase().trim();
+      const exact = numberByTeamPlayer.get(`${tLow}|${nLow}`);
+      if (exact !== undefined) return exact;
+      const parts = nLow.split(/\s+/);
+      const last = parts[parts.length - 1] ?? "";
+      if (last.length >= 3) {
+        for (const [k, v] of numberByTeamPlayer.entries()) {
+          if (!k.startsWith(`${tLow}|`)) continue;
+          const kName = k.slice(tLow.length + 1);
+          if (kName.endsWith(last) || kName.includes(last)) return v;
+        }
+      }
+      return undefined;
+    };
 
-    result.substitutions = (subsDoc?.response ?? []).map((e: any) => ({
-      minute: Number(e.time?.elapsed ?? 0), team: e.team?.name ?? "", playerOut: e.player?.name ?? "", playerIn: e.assist?.name ?? ""
-    })).filter((s: any) => s.playerOut && s.playerIn);
+    result.lineups = (lineupsDoc?.response ?? []).slice(0, 2).map((t: any) => {
+      const tName = String(t.team?.name ?? "");
+      const tLow = tName.toLowerCase();
+      for (const x of [...(t.startXI ?? []), ...(t.substitutes ?? [])]) {
+        const pn = String(x.player?.name ?? "").toLowerCase().trim();
+        const num = Number(x.player?.number ?? 0);
+        if (pn && num > 0) numberByTeamPlayer.set(`${tLow}|${pn}`, num);
+      }
+      return {
+        team: tName, formation: t.formation ?? "", coach: t.coach?.name ?? null,
+        startXi: (t.startXI ?? []).map((x: any) => ({ name: x.player?.name ?? "", number: Number(x.player?.number ?? 0), pos: x.player?.pos ?? "", grid: x.player?.grid ?? null }))
+      };
+    }).filter((l: any) => l.startXi.length > 0);
+
+    result.substitutions = (subsDoc?.response ?? []).map((e: any) => {
+      const team = String(e.team?.name ?? "");
+      const playerOut = String(e.player?.name ?? "");
+      const playerIn = String(e.assist?.name ?? "");
+      return {
+        minute: Number(e.time?.elapsed ?? 0),
+        team,
+        playerOut,
+        playerIn,
+        playerOutNumber: findNum(team, playerOut),
+        playerInNumber: findNum(team, playerIn)
+      };
+    }).filter((s: any) => s.playerOut && s.playerIn);
 
     result.source = result.teamStats.length > 0 || result.lineups.length > 0
       ? "API-Football v3 (Real Boxscore, Lineups & Injuries)"

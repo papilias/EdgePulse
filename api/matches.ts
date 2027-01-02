@@ -596,8 +596,8 @@ export async function GET(request: Request) {
       for (const it of items) {
         if (!it.marketOdds) continue;
         const op = await sql`SELECT "HomeOdd", "AwayOdd" FROM odds_snapshots WHERE "MatchId" = ${it.match.id} ORDER BY "CapturedAt" ASC LIMIT 1`;
-        await sql`INSERT INTO odds_snapshots ("MatchId", "Sport", "HomeTeam", "AwayTeam", "HomeOdd", "DrawOdd", "AwayOdd", "TotalLine", "OverOdd", "UnderOdd", "BookmakerCount")
-          VALUES (${it.match.id}, ${it.match.sport}, ${it.match.home.name}, ${it.match.away.name}, ${it.marketOdds.homeOdd ?? null}, ${it.marketOdds.drawOdd ?? null}, ${it.marketOdds.awayOdd ?? null}, ${it.marketOdds.totalLine ?? null}, ${it.marketOdds.overOdd ?? null}, ${it.marketOdds.underOdd ?? null}, ${it.marketOdds.bookmakerCount})`;
+        await sql`INSERT INTO odds_snapshots ("MatchId", "Sport", "HomeTeam", "AwayTeam", "HomeOdd", "DrawOdd", "AwayOdd", "TotalLine", "OverOdd", "UnderOdd", "BookmakerCount", "CapturedAt")
+          VALUES (${it.match.id}, ${it.match.sport}, ${it.match.home.name}, ${it.match.away.name}, ${it.marketOdds.homeOdd ?? null}, ${it.marketOdds.drawOdd ?? null}, ${it.marketOdds.awayOdd ?? null}, ${it.marketOdds.totalLine ?? null}, ${it.marketOdds.overOdd ?? null}, ${it.marketOdds.underOdd ?? null}, ${it.marketOdds.bookmakerCount}, now())`;
         if (op.length > 0) {
           const oh = Number(op[0].HomeOdd), oa = Number(op[0].AwayOdd);
           it.marketOdds = {

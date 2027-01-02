@@ -40,6 +40,9 @@ allpasses.txt
 *passes*.txt
 *secrets*.txt
 
+# Old / archived local folder (never commit)
+old/
+
 # AI assistant files (never commit)
 .gemini/
 .claude/

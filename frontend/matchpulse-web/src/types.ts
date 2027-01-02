@@ -41,6 +41,8 @@ export interface SubstitutionDto {
   team: string;
   playerOut: string;
   playerIn: string;
+  playerOutNumber?: number;
+  playerInNumber?: number;
 }
 
 export interface MatchCenterDto {
