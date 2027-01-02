@@ -22,7 +22,8 @@ export default async function handler(req: any, res: any) {
     try {
       await ensureTables();
       const rows = await sql`SELECT "PayloadJson", "UpdatedAt" FROM team_stats_cache WHERE "Key" = ${cacheKey} LIMIT 1`;
-      if (rows.length > 0 && Date.now() - new Date(rows[0].UpdatedAt).getTime() < 15 * 60_000) {
+      // Short 2-minute TTL so live substitutions, cards & boxscores update promptly
+      if (rows.length > 0 && Date.now() - new Date(rows[0].UpdatedAt).getTime() < 2 * 60_000) {
         return res.status(200).json(JSON.parse(String(rows[0].PayloadJson)));
       }
     } catch { /* ignore */ }

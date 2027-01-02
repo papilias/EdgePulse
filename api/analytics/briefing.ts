@@ -53,8 +53,8 @@ export default async function handler(req: any, res: any) {
     await ensureTables();
     const pmKey = "__postmortem_latest";
     if (!refresh) {
-      const cached = await sql`SELECT "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${pmKey} AND "Lang" = ${lang} LIMIT 1`;
-      if (cached.length > 0 && Date.now() - new Date(cached[0].UpdatedAt).getTime() < 6 * 3600_000) {
+      const cached = await sql`SELECT "Mode", "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${pmKey} AND "Lang" = ${lang} LIMIT 1`;
+      if (cached.length > 0 && String(cached[0].Mode) === "gemini" && Date.now() - new Date(cached[0].UpdatedAt).getTime() < 6 * 3600_000) {
         res.setHeader?.("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
         return res.status(200).json({ ...JSON.parse(String(cached[0].PayloadJson)), cached: true });
       }
@@ -79,7 +79,7 @@ export default async function handler(req: any, res: any) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.25 } }),
-          signal: AbortSignal.timeout(12000)
+          signal: AbortSignal.timeout(20000)
         });
         if (r.ok) {
           const doc = await r.json();
@@ -99,21 +99,23 @@ export default async function handler(req: any, res: any) {
         updatedAt: new Date().toISOString()
       };
     }
-    try {
-      await sql`INSERT INTO ai_analyses ("MatchId","Lang","Mode","PayloadJson","UpdatedAt")
-        VALUES (${pmKey}, ${lang}, ${pmResult.mode}, ${JSON.stringify(pmResult)}, now())
-        ON CONFLICT ("MatchId","Lang") DO UPDATE SET "Mode" = EXCLUDED."Mode", "PayloadJson" = EXCLUDED."PayloadJson", "UpdatedAt" = now()`;
-    } catch { /* ignore */ }
+    if (pmResult.mode === "gemini") {
+      try {
+        await sql`INSERT INTO ai_analyses ("MatchId","Lang","Mode","PayloadJson","UpdatedAt")
+          VALUES (${pmKey}, ${lang}, ${pmResult.mode}, ${JSON.stringify(pmResult)}, now())
+          ON CONFLICT ("MatchId","Lang") DO UPDATE SET "Mode" = EXCLUDED."Mode", "PayloadJson" = EXCLUDED."PayloadJson", "UpdatedAt" = now()`;
+      } catch { /* ignore */ }
+    }
     return res.status(200).json(pmResult);
   }
 
   if (sql) {
     try {
       await ensureTables();
-      const rows = await sql`SELECT "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${cacheId} AND "Lang" = ${lang} LIMIT 1`;
-      if (rows.length > 0) {
+      const rows = await sql`SELECT "Mode", "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${cacheId} AND "Lang" = ${lang} LIMIT 1`;
+      if (rows.length > 0 && String(rows[0].Mode) === "gemini") {
         const ageMs = Date.now() - new Date(rows[0].UpdatedAt).getTime();
-        const allowRefresh = refresh && (isCronAuth || ageMs > 5 * 60_000);
+        const allowRefresh = refresh && (isCronAuth || ageMs > 60_000);
         if (!allowRefresh && ageMs < 4 * 3600_000) {
           res.setHeader?.("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
           return res.status(200).json({ ...JSON.parse(String(rows[0].PayloadJson)), cached: true });
@@ -177,7 +179,7 @@ export default async function handler(req: any, res: any) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.25 } }),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(20000)
       });
       if (r.ok) {
         const doc = await r.json();
@@ -208,7 +210,8 @@ export default async function handler(req: any, res: any) {
     };
   }
 
-  if (sql) {
+  // Only cache REAL Gemini Flash briefings — never cache transient rules fallbacks!
+  if (sql && result.mode === "gemini") {
     try {
       await sql`INSERT INTO ai_analyses ("MatchId","Lang","Mode","PayloadJson","UpdatedAt")
         VALUES (${cacheId}, ${lang}, ${result.mode}, ${JSON.stringify(result)}, now())
