@@ -1931,11 +1931,21 @@ html, body {
 }
 
 .panel {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  flex-shrink: 0;
+}
+
+.drawer-body > .callout,
+.drawer-body > .two-col,
+.drawer-body > .panel,
+.drawer-body > div {
+  flex-shrink: 0;
 }
 
 @media (max-width: 768px) {
+  .panel {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
   .topbar {
     padding: 10px 12px;
     gap: 8px;
