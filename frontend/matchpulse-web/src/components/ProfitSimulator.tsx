@@ -304,6 +304,73 @@ export function ProfitSimulator({ lang }: { lang: Lang }) {
         </div>
       )}
 
+      {perfData && (
+        <div className="cards-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))" }}>
+          {(perfData.brierScores?.length ?? 0) > 0 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "Brier Score (Ακρίβεια Πιθανοτήτων)" : "Brier Score (Probability Accuracy)"}</span></h4>
+              <table className="data-table">
+                <thead><tr><th>Model</th><th>N</th><th>Brier ↓</th></tr></thead>
+                <tbody>
+                  {perfData.brierScores!.map((b) => (
+                    <tr key={b.modelName}>
+                      <td><strong>{b.modelName}</strong></td>
+                      <td>{b.sampleSize}</td>
+                      <td style={{ color: b.brierScore <= 0.22 ? "#34d399" : b.brierScore <= 0.25 ? "#fbbf24" : "#f87171" }}>
+                        <strong>{b.brierScore.toFixed(4)}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {perfData.aliasStats && (
+                <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 8 }}>
+                  {isEl
+                    ? `Self-Healing Aliases: ${perfData.aliasStats.resolved}/${perfData.aliasStats.total} λυμένα (${perfData.aliasStats.pending} σε αναμονή AI)`
+                    : `Self-Healing Aliases: ${perfData.aliasStats.resolved}/${perfData.aliasStats.total} resolved (${perfData.aliasStats.pending} pending)`}
+                </div>
+              )}
+            </div>
+          )}
+
+          {(perfData.leagueWeights?.length ?? 0) > 0 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "League-Specific Calibration" : "League-Specific Calibration"}</span></h4>
+              <table className="data-table">
+                <thead><tr><th>League</th><th>HomeAdv</th><th>O2.5</th><th>BTTS</th><th>N</th></tr></thead>
+                <tbody>
+                  {perfData.leagueWeights!.slice(0, 8).map((l) => (
+                    <tr key={`${l.sport}-${l.league}`}>
+                      <td><strong>{l.league}</strong></td>
+                      <td>{l.homeAdv.toFixed(3)}</td>
+                      <td>{l.o25Bias >= 0 ? "+" : ""}{l.o25Bias.toFixed(3)}</td>
+                      <td>{l.bttsBias >= 0 ? "+" : ""}{l.bttsBias.toFixed(3)}</td>
+                      <td>{l.sampleSize}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {(perfData.aiLearningLog?.length ?? 0) > 0 && (
+            <div className="panel">
+              <h4 className="panel-title"><span>{isEl ? "AI Learning Log (Τι έμαθε)" : "AI Learning Log"}</span></h4>
+              <div style={{ display: "grid", gap: 6, fontSize: 12 }}>
+                {perfData.aiLearningLog!.slice(0, 6).map((a, i) => (
+                  <div key={i} style={{ background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: 7, padding: "6px 8px" }}>
+                    <div style={{ fontSize: 10.5, color: "var(--primary-glow)", fontWeight: 700, textTransform: "uppercase" }}>
+                      {a.category} • {new Date(a.createdAt).toLocaleDateString("el-GR")}
+                    </div>
+                    <div style={{ color: "var(--text-secondary)", marginTop: 2 }}>{a.summary}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="panel-card" style={{ padding: 18, color: "var(--text-secondary)", fontSize: 13 }}>
         {isEl
           ? "Τα παραπάνω ποσοστά υπολογίζονται ζωντανά από τα αποθηκευμένα ολοκληρωμένα ματς στη βάση δεδομένων. Για Προσομοίωση Αγώνα (10.000 σενάρια) άνοιξε οποιονδήποτε αγώνα → Προγνωστικά & Μοντέλο."

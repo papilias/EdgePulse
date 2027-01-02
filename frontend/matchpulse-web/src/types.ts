@@ -126,8 +126,12 @@ export interface EloDataDto {
 
 export interface PerformanceDataDto {
   modelWeights: { sport: string; homeAdv: number; formWeight: number; o25Bias: number; bttsBias: number; sampleSize: number }[];
+  leagueWeights?: { league: string; sport: string; homeAdv: number; o25Bias: number; bttsBias: number; sampleSize: number }[];
+  brierScores?: { modelName: string; sampleSize: number; brierScore: number }[];
+  aiLearningLog?: { category: string; summary: string; createdAt: string }[];
+  aliasStats?: { total: number; resolved: number; pending: number };
   alertsPerf: { alertType: string; total: number; hits: number; hitRatePct: number; flatProfitUnits: number; roiPct: number }[];
-  equityCurve: { date: string; matches: number; hitRatePct: number; betProfit: number; roiPct: number }[];
+  equityCurve: { date: string; matches: number; hitRatePct: number; avgClvPct?: number; betProfit: number; roiPct: number }[];
 }
 
 export interface ScoreDto {

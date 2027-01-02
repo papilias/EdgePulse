@@ -87,6 +87,39 @@ export async function ensureLearningTables() {
       "RoiPct" double precision NOT NULL DEFAULT 0,
       "UpdatedAt" timestamptz NOT NULL DEFAULT now()
     )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS team_aliases (
+      "RawName" varchar(160) PRIMARY KEY,
+      "CanonicalName" varchar(160) NOT NULL DEFAULT '',
+      "Source" varchar(32) NOT NULL DEFAULT 'auto',
+      "UpdatedAt" timestamptz NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS league_weights (
+      "Key" varchar(160) PRIMARY KEY,
+      "Sport" varchar(24) NOT NULL,
+      "League" varchar(128) NOT NULL,
+      "HomeAdv" double precision NOT NULL DEFAULT 1.12,
+      "O25Bias" double precision NOT NULL DEFAULT 0,
+      "BttsBias" double precision NOT NULL DEFAULT 0,
+      "ConfidenceScale" double precision NOT NULL DEFAULT 1,
+      "SampleSize" integer NOT NULL DEFAULT 0,
+      "UpdatedAt" timestamptz NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS brier_scores (
+      "ModelName" varchar(64) PRIMARY KEY,
+      "SampleSize" integer NOT NULL DEFAULT 0,
+      "BrierScore" double precision NOT NULL DEFAULT 0.25,
+      "UpdatedAt" timestamptz NOT NULL DEFAULT now()
+    )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS ai_learning_log (
+      "Id" serial PRIMARY KEY,
+      "Category" varchar(40) NOT NULL,
+      "Summary" text NOT NULL,
+      "CreatedAt" timestamptz NOT NULL DEFAULT now()
+    )`;
   await sql`CREATE INDEX IF NOT EXISTS idx_match_history_sport_date ON match_history ("Sport", "Date")`;
   await sql`CREATE INDEX IF NOT EXISTS idx_bet_tracker_status_match ON bet_tracker ("Status", "MatchId")`;
   await sql`CREATE INDEX IF NOT EXISTS idx_alerts_log_status_match ON alerts_log ("Status", "MatchId")`;
@@ -217,6 +250,11 @@ export async function runLearningPipeline() {
       if ((mo?.homeDropPct ?? 0) >= 7 || (mo?.awayDropPct ?? 0) >= 7) types.push("STEAM MOVE");
       if (isFb && Number(p.over25 ?? 0) >= 0.65 && Number(p.bttsYes ?? 0) >= 0.62) types.push("GOAL FEST");
       if (Number(p.bestPick?.confidence ?? 0) >= 72) types.push("HIGH CONF");
+      // Detect market-vs-model conflict (sharp drop against our pick)
+      const pickLbl = String(p.bestPick?.shortLabel ?? "").toUpperCase();
+      if ((pickLbl.startsWith("1") && (mo?.awayDropPct ?? 0) >= 7) || (pickLbl.startsWith("2") && (mo?.homeDropPct ?? 0) >= 7)) {
+        types.push("MARKET CONFLICT");
+      }
 
       const matchup = `${m.home?.name ?? "Home"} vs ${m.away?.name ?? "Away"}`;
       const pick = String(p.bestPick?.shortLabel ?? p.bestPick?.label ?? "");
@@ -272,7 +310,35 @@ export async function runLearningPipeline() {
     VALUES (${todayAthens}, ${games.length}, ${hitPct}, ${avgClvPct}, ${Math.round(betProfit * 100) / 100}, ${roiPct}, now())
     ON CONFLICT ("Date") DO UPDATE SET "MatchesCount" = EXCLUDED."MatchesCount", "HitRatePct" = EXCLUDED."HitRatePct", "AvgClvPct" = EXCLUDED."AvgClvPct", "BetProfit" = EXCLUDED."BetProfit", "RoiPct" = EXCLUDED."RoiPct", "UpdatedAt" = now()`;
 
-  return { archived, elos: eloMap.size, baselines: lgMap.size, settled, alertsLogged };
+  // 5b. Compute live Brier Score across finished predictions in daily_slates (lower = better probability accuracy)
+  const brierSeen = new Set<string>();
+  const brierAcc = new Map<string, { n: number; sumSq: number }>();
+  for (const r of slates) {
+    let slate: any;
+    try { slate = JSON.parse(String(r.PayloadJson)); } catch { continue; }
+    for (const it of slate?.items ?? []) {
+      const m = it?.match, p = it?.prediction;
+      if (!m || !p || m.status !== "finished" || !m.score || brierSeen.has(m.id)) continue;
+      brierSeen.add(m.id);
+      const hg = Number(m.score.home), ag = Number(m.score.away);
+      const won = gradePick(String(p.bestPick?.shortLabel ?? p.bestPick?.label ?? ""), `${m.home?.name ?? ""} vs ${m.away?.name ?? ""}`, hg, ag);
+      if (won === null) continue;
+      const prob = Math.max(0.05, Math.min(0.95, Number(p.bestPick?.prob ?? (Number(p.bestPick?.confidence ?? 50) / 100))));
+      const err2 = Math.pow(prob - (won ? 1 : 0), 2);
+      const key = `${m.sport}:best_pick`;
+      const cur = brierAcc.get(key) ?? { n: 0, sumSq: 0 };
+      cur.n++; cur.sumSq += err2;
+      brierAcc.set(key, cur);
+    }
+  }
+  for (const [modelName, v] of brierAcc.entries()) {
+    if (v.n < 5) continue;
+    await sql`INSERT INTO brier_scores ("ModelName","SampleSize","BrierScore","UpdatedAt")
+      VALUES (${modelName}, ${v.n}, ${Math.round((v.sumSq / v.n) * 10000) / 10000}, now())
+      ON CONFLICT ("ModelName") DO UPDATE SET "SampleSize" = EXCLUDED."SampleSize", "BrierScore" = EXCLUDED."BrierScore", "UpdatedAt" = now()`;
+  }
+
+  return { archived, elos: eloMap.size, baselines: lgMap.size, settled, alertsLogged, brierModels: brierAcc.size };
 }
 
 export async function runWeeklyCalibration() {
@@ -282,6 +348,7 @@ export async function runWeeklyCalibration() {
 
   const slates = await sql`SELECT "PayloadJson" FROM daily_slates ORDER BY "UpdatedAt" DESC LIMIT 60`;
   const stats = new Map<string, { n: number; predO25: number; actO25: number; predBtts: number; actBtts: number; predH: number; actH: number }>();
+  const lgStats = new Map<string, { sport: string; league: string; n: number; predO25: number; actO25: number; predBtts: number; actBtts: number; predH: number; actH: number }>();
   const seen = new Set<string>();
 
   for (const r of slates) {
@@ -293,6 +360,7 @@ export async function runWeeklyCalibration() {
       seen.add(m.id);
       const hg = Number(m.score.home ?? 0), ag = Number(m.score.away ?? 0);
       const sp = String(m.sport ?? "football");
+      const lg = String(m.league ?? "").trim();
       const s = stats.get(sp) ?? { n: 0, predO25: 0, actO25: 0, predBtts: 0, actBtts: 0, predH: 0, actH: 0 };
       s.n++;
       s.predO25 += Number(p.over25 ?? 0.5);
@@ -302,6 +370,19 @@ export async function runWeeklyCalibration() {
       s.predH += Number(p.homeProb ?? 0.45);
       s.actH += hg > ag ? 1 : 0;
       stats.set(sp, s);
+
+      if (sp === "football" && lg) {
+        const lKey = `${sp}|${lg}`;
+        const ls = lgStats.get(lKey) ?? { sport: sp, league: lg, n: 0, predO25: 0, actO25: 0, predBtts: 0, actBtts: 0, predH: 0, actH: 0 };
+        ls.n++;
+        ls.predO25 += Number(p.over25 ?? 0.5);
+        ls.actO25 += hg + ag >= 3 ? 1 : 0;
+        ls.predBtts += Number(p.bttsYes ?? 0.5);
+        ls.actBtts += hg > 0 && ag > 0 ? 1 : 0;
+        ls.predH += Number(p.homeProb ?? 0.45);
+        ls.actH += hg > ag ? 1 : 0;
+        lgStats.set(lKey, ls);
+      }
     }
   }
 
@@ -321,5 +402,98 @@ export async function runWeeklyCalibration() {
     updated++;
   }
 
-  return { ok: true, updated, calibratedAt: new Date().toISOString() };
+  // League-specific auto-calibration (Bundesliga != Serie A != Premier League)
+  let leaguesUpdated = 0;
+  for (const [lKey, ls] of lgStats.entries()) {
+    if (ls.n < 15) continue;
+    const o25Err = ls.actO25 / ls.n - ls.predO25 / ls.n;
+    const bttsErr = ls.actBtts / ls.n - ls.predBtts / ls.n;
+    const hErr = ls.actH / ls.n - ls.predH / ls.n;
+    const homeAdv = Math.max(1.03, Math.min(1.22, Math.round((1.12 + hErr * 0.3) * 1000) / 1000));
+    const o25Bias = Math.max(-0.1, Math.min(0.1, Math.round((o25Err * 0.4) * 1000) / 1000));
+    const bttsBias = Math.max(-0.1, Math.min(0.1, Math.round((bttsErr * 0.4) * 1000) / 1000));
+    await sql`INSERT INTO league_weights ("Key","Sport","League","HomeAdv","O25Bias","BttsBias","ConfidenceScale","SampleSize","UpdatedAt")
+      VALUES (${lKey}, ${ls.sport}, ${ls.league}, ${homeAdv}, ${o25Bias}, ${bttsBias}, 1, ${ls.n}, now())
+      ON CONFLICT ("Key") DO UPDATE SET "HomeAdv" = EXCLUDED."HomeAdv", "O25Bias" = EXCLUDED."O25Bias", "BttsBias" = EXCLUDED."BttsBias", "SampleSize" = EXCLUDED."SampleSize", "UpdatedAt" = now()`;
+    leaguesUpdated++;
+  }
+
+  await sql`INSERT INTO ai_learning_log ("Category","Summary")
+    VALUES ('calibration', ${`Recalibrated ${updated} sports & ${leaguesUpdated} leagues from ${seen.size} settled matches.`})`;
+
+  return { ok: true, updated, leaguesUpdated, calibratedAt: new Date().toISOString() };
+}
+
+/**
+ * Self-Healing AI Team Alias Resolver:
+ * Maps unmatched team names from API-Football to canonical search names via Gemini Flash once,
+ * storing them permanently in Neon DB so Last-5 & odds coverage improves automatically over time.
+ */
+export async function runTeamAliasResolver() {
+  const sql = getSql();
+  const geminiKey = process.env.GEMINI_API_KEY;
+  if (!sql) return { ok: false, resolved: 0, reason: "no_db" };
+  await ensureLearningTables();
+  const pending = await sql`SELECT "RawName" FROM team_aliases WHERE "CanonicalName" = '' ORDER BY "UpdatedAt" DESC LIMIT 20`;
+  if (pending.length === 0) return { ok: true, resolved: 0, pending: 0 };
+  if (!geminiKey) return { ok: false, resolved: 0, pending: pending.length, reason: "no_gemini_key" };
+
+  const names = pending.map((r: any) => String(r.RawName));
+  try {
+    const prompt = `Map each football club name to its most common English search name used by ESPN/TheSportsDB (e.g. "Al-Hilal Saudi FC" -> "Al-Hilal", "AFC Bournemouth" -> "Bournemouth"). Return strict JSON object {"raw":"canonical"}.\n\n${JSON.stringify(names)}`;
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.1 } }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!r.ok) return { ok: false, resolved: 0, pending: pending.length, reason: `http_${r.status}` };
+    const doc = await r.json();
+    const text = doc?.candidates?.[0]?.content?.parts?.[0]?.text;
+    const mapping = text ? JSON.parse(text) : {};
+    let resolved = 0;
+    for (const raw of names) {
+      const canon = String(mapping?.[raw] ?? "").trim();
+      if (!canon) continue;
+      await sql`UPDATE team_aliases SET "CanonicalName" = ${canon.slice(0, 160)}, "Source" = 'gemini', "UpdatedAt" = now() WHERE "RawName" = ${raw}`;
+      resolved++;
+    }
+    if (resolved > 0) {
+      await sql`INSERT INTO ai_learning_log ("Category","Summary")
+        VALUES ('team_aliases', ${`AI resolved ${resolved} unmatched team aliases automatically.`})`;
+    }
+    return { ok: true, resolved, pending: pending.length - resolved };
+  } catch (e: any) {
+    return { ok: false, resolved: 0, pending: pending.length, reason: String(e?.message ?? "err") };
+  }
+}
+
+/**
+ * Generates a structured AI post-mortem insight from recent lost alerts and records it in ai_learning_log.
+ */
+export async function runAiLearningInsight() {
+  const sql = getSql();
+  const geminiKey = process.env.GEMINI_API_KEY;
+  if (!sql || !geminiKey) return { ok: false };
+  await ensureLearningTables();
+  const lost = await sql`SELECT "Matchup","League","AlertType","Pick","Odd","Confidence" FROM alerts_log WHERE "Status" = 'lost' ORDER BY "SettledAt" DESC NULLS LAST LIMIT 15`;
+  if (lost.length < 3) return { ok: true, skipped: true };
+  try {
+    const prompt = `Είσαι quant αναλυτής του EdgePulse. Εξέτασε τα χαμένα alerts και γράψε 1 σύντομη πρόταση στα ελληνικά (<=220 χαρακτήρες) με το βασικό μάθημα για το μοντέλο. Strict JSON: {"insight":"..."}.\n\n${JSON.stringify(lost)}`;
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.25 } }),
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!r.ok) return { ok: false };
+    const doc = await r.json();
+    const parsed = JSON.parse(doc?.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}");
+    const insight = String(parsed.insight ?? "").trim().slice(0, 300);
+    if (!insight) return { ok: false };
+    await sql`INSERT INTO ai_learning_log ("Category","Summary") VALUES ('postmortem', ${insight})`;
+    return { ok: true, insight };
+  } catch {
+    return { ok: false };
+  }
 }

@@ -123,11 +123,16 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
   let sdbFetches = 0;
   const maxSdbFetches = 24;
 
-  // 1. Preload ALL cached football teams from Neon DB (free, instant, any provider)
+  // 1. Preload ALL cached football teams + AI-resolved team aliases from Neon DB (free, instant)
   const cachedByName = new Map<string, any>();
+  const aliasMap = new Map<string, string>();
   if (sql) {
     try {
-      const rows = await sql`SELECT "TeamName", "PayloadJson" FROM team_stats_cache WHERE "Sport" = 'football' AND "UpdatedAt" > now() - interval '7 days'`;
+      const [rows, aliasRows] = await Promise.all([
+        sql`SELECT "TeamName", "PayloadJson" FROM team_stats_cache WHERE "Sport" = 'football' AND "UpdatedAt" > now() - interval '7 days'`,
+        sql`SELECT "RawName", "CanonicalName" FROM team_aliases WHERE "CanonicalName" <> ''`
+      ]);
+      for (const a of aliasRows) aliasMap.set(String(a.RawName).toLowerCase(), String(a.CanonicalName));
       for (const r of rows) {
         try {
           const dto = JSON.parse(String(r.PayloadJson));
@@ -171,8 +176,9 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
     const pre = cachedByName.get(teamName.toLowerCase());
     if (pre) return pre;
 
+    const searchName = aliasMap.get(teamName.toLowerCase()) ?? teamName;
     const key = `fb-team-${teamId}`;
-    const espnId = findEspnId(teamName);
+    const espnId = findEspnId(searchName) ?? findEspnId(teamName);
     if (espnId && espnScheduleUsed < maxEspnSchedule) {
       espnScheduleUsed++;
       const sch = await fetchJsonSafe(`https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/${encodeURIComponent(espnId)}/schedule`);
@@ -333,6 +339,14 @@ async function fetchApiFootball(dateStr: string, apiKey: string, sql: ReturnType
       }
     }
 
+    // Queue unmatched top-league teams so the nightly Gemini AI alias resolver heals them permanently
+    if (sql && leaguePriority <= 15 && teamName.length >= 3) {
+      try {
+        await sql`INSERT INTO team_aliases ("RawName","CanonicalName","Source","UpdatedAt")
+          VALUES (${teamName}, '', 'unmatched', now())
+          ON CONFLICT ("RawName") DO NOTHING`;
+      } catch { /* ignore */ }
+    }
     return defaultFootballTeam(teamName);
   }
 
@@ -517,6 +531,7 @@ export async function GET(request: Request) {
     return Response.json({ title: "Invalid date", detail: "Expected yyyy-MM-dd format." }, { status: 400 });
   }
 
+  const forceRefresh = url.searchParams.get("live") === "true" || url.searchParams.get("refresh") === "true";
   const sql = getSql();
   const cacheKey = `slate:${dateStr}:${lang}:0:1`;
   const todayStr = toAthensDate(new Date().toISOString());
@@ -528,7 +543,8 @@ export async function GET(request: Request) {
       const rows = await sql`SELECT "PayloadJson", "UpdatedAt" FROM daily_slates WHERE "CacheKey" = ${cacheKey} LIMIT 1`;
       if (rows.length > 0) {
         const ageMin = (Date.now() - new Date(rows[0].UpdatedAt).getTime()) / 60_000;
-        if (ageMin < ttlMin) {
+        // Honor live/refresh requests (60s safety guard against accidental double-clicks/spam)
+        if ((!forceRefresh && ageMin < ttlMin) || ageMin < 1) {
           return new Response(rows[0].PayloadJson, { headers: { "Content-Type": "application/json", "X-EdgePulse-Cache": "HIT" } });
         }
       }
@@ -558,16 +574,18 @@ export async function GET(request: Request) {
     return String(a.time).localeCompare(String(b.time));
   });
 
-  // Preload learned Elo ratings, league baselines, and auto-calibrated model weights from Neon DB
+  // Preload learned Elo ratings, league baselines, sport model_weights, and league-specific weights from Neon DB
   const eloMap = new Map<string, number>();
   const baselineMap = new Map<string, number>();
   const weightMap = new Map<string, { homeAdv: number; formWeight: number; o25Bias: number; bttsBias: number }>();
+  const lgWeightMap = new Map<string, { homeAdv: number; o25Bias: number; bttsBias: number }>();
   if (sql) {
     try {
-      const [elos, baselines, weights] = await Promise.all([
+      const [elos, baselines, weights, lgWeights] = await Promise.all([
         sql`SELECT "Key","Elo" FROM team_elo`,
         sql`SELECT "Key","AvgTotal" FROM league_baselines WHERE "Games" >= 5`,
-        sql`SELECT "Sport","HomeAdv","FormWeight","O25Bias","BttsBias" FROM model_weights`
+        sql`SELECT "Sport","HomeAdv","FormWeight","O25Bias","BttsBias" FROM model_weights`,
+        sql`SELECT "Key","HomeAdv","O25Bias","BttsBias" FROM league_weights WHERE "SampleSize" >= 15`
       ]);
       for (const e of elos) eloMap.set(String(e.Key), Number(e.Elo));
       for (const b of baselines) baselineMap.set(String(b.Key), Number(b.AvgTotal));
@@ -577,20 +595,27 @@ export async function GET(request: Request) {
           o25Bias: Number(w.O25Bias), bttsBias: Number(w.BttsBias)
         });
       }
+      for (const lw of lgWeights) {
+        lgWeightMap.set(String(lw.Key), {
+          homeAdv: Number(lw.HomeAdv), o25Bias: Number(lw.O25Bias), bttsBias: Number(lw.BttsBias)
+        });
+      }
     } catch { /* tables may not exist on very first run */ }
   }
 
   const items = sorted.map((m) => {
     const w = weightMap.get(m.sport);
+    const lw = lgWeightMap.get(`${m.sport}|${m.league}`);
     const hElo = eloMap.get(`${m.sport}|${m.home.name}`);
     const aElo = eloMap.get(`${m.sport}|${m.away.name}`);
     const priors = {
-      o25Bias: w?.o25Bias ?? 0,
-      bttsBias: w?.bttsBias ?? 0,
+      o25Bias: lw?.o25Bias ?? w?.o25Bias ?? 0,
+      bttsBias: lw?.bttsBias ?? w?.bttsBias ?? 0,
       leagueAvgGoals: m.sport === "football" ? baselineMap.get(`football|${m.league}`) : undefined,
       eloDiff: hElo !== undefined && aElo !== undefined ? hElo - aElo : undefined
     };
-    const pred = computePrediction(m, w?.formWeight ?? 65, w?.homeAdv ?? 1.12, 100, lang, priors);
+    const homeAdv = lw?.homeAdv ?? w?.homeAdv ?? 1.12;
+    const pred = computePrediction(m, w?.formWeight ?? 65, homeAdv, 100, lang, priors);
     const mOdds = matchOdds(m, pred, oddsRes.events);
     return { match: m, prediction: pred, marketOdds: mOdds };
   });

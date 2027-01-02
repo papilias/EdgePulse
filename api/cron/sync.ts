@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { ensureTables, getSql } from "../_lib/db.js";
-import { runLearningPipeline, runWeeklyCalibration } from "../_lib/learning.js";
+import { runAiLearningInsight, runLearningPipeline, runTeamAliasResolver, runWeeklyCalibration } from "../_lib/learning.js";
 
 function athensDateOffset(daysOffset: number): string {
   const d = new Date(Date.now() + daysOffset * 86400_000);
@@ -21,9 +21,14 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  if (String(req.query?.task ?? "") === "calibrate") {
-    const cal = await runWeeklyCalibration();
-    return res.status(200).json(cal);
+  const task = String(req.query?.task ?? "");
+  if (task === "calibrate") {
+    const [cal, insight] = await Promise.all([runWeeklyCalibration(), runAiLearningInsight()]);
+    return res.status(200).json({ ...cal, insight });
+  }
+  if (task === "aliases") {
+    const al = await runTeamAliasResolver();
+    return res.status(200).json(al);
   }
 
   const host = req.headers?.host;
@@ -67,11 +72,18 @@ export default async function handler(req: any, res: any) {
     learning = await runLearningPipeline();
   } catch { /* ignore */ }
 
+  // Self-healing AI team alias resolver (resolves up to 20 unmatched teams via Gemini Flash)
+  let aliases: any = null;
+  try {
+    aliases = await runTeamAliasResolver();
+  } catch { /* ignore */ }
+
   return res.status(yRes.ok || tRes.ok ? 200 : 502).json({
     ok: yRes.ok || tRes.ok,
     synced: [yRes, tRes],
     pruned,
     learning,
+    aliases,
     syncedAt: new Date().toISOString()
   });
 }
