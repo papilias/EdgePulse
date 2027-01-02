@@ -120,6 +120,19 @@ export async function ensureLearningTables() {
       "Summary" text NOT NULL,
       "CreatedAt" timestamptz NOT NULL DEFAULT now()
     )`;
+  await sql`
+    CREATE TABLE IF NOT EXISTS referee_stats (
+      "RefereeName" varchar(128) PRIMARY KEY,
+      "Sport" varchar(24) NOT NULL DEFAULT 'football',
+      "Games" integer NOT NULL DEFAULT 0,
+      "HomeWins" integer NOT NULL DEFAULT 0,
+      "Draws" integer NOT NULL DEFAULT 0,
+      "AwayWins" integer NOT NULL DEFAULT 0,
+      "Over25" integer NOT NULL DEFAULT 0,
+      "Btts" integer NOT NULL DEFAULT 0,
+      "TotalGoals" integer NOT NULL DEFAULT 0,
+      "UpdatedAt" timestamptz NOT NULL DEFAULT now()
+    )`;
   await sql`CREATE INDEX IF NOT EXISTS idx_match_history_sport_date ON match_history ("Sport", "Date")`;
   await sql`CREATE INDEX IF NOT EXISTS idx_bet_tracker_status_match ON bet_tracker ("Status", "MatchId")`;
   await sql`CREATE INDEX IF NOT EXISTS idx_alerts_log_status_match ON alerts_log ("Status", "MatchId")`;
@@ -314,7 +327,32 @@ export async function runLearningPipeline() {
     VALUES (${todayAthens}, ${games.length}, ${hitPct}, ${avgClvPct}, ${Math.round(betProfit * 100) / 100}, ${roiPct}, now())
     ON CONFLICT ("Date") DO UPDATE SET "MatchesCount" = EXCLUDED."MatchesCount", "HitRatePct" = EXCLUDED."HitRatePct", "AvgClvPct" = EXCLUDED."AvgClvPct", "BetProfit" = EXCLUDED."BetProfit", "RoiPct" = EXCLUDED."RoiPct", "UpdatedAt" = now()`;
 
-  // 5b. Compute live Brier Score across finished predictions in daily_slates (lower = better probability accuracy)
+  // 5b. Rebuild real referee_stats from match_history (0 extra API quota — compounds every single day)
+  const refAgg = new Map<string, { sport: string; games: number; hw: number; dr: number; aw: number; o25: number; btts: number; tg: number }>();
+  const refGames = await sql`SELECT "Sport","RefereeName","HomeScore","AwayScore" FROM match_history WHERE "RefereeName" IS NOT NULL AND btrim("RefereeName") <> ''`;
+  for (const rg of refGames) {
+    const rn = String(rg.RefereeName).trim();
+    if (!rn || /\btba\b/i.test(rn)) continue;
+    const hg = Number(rg.HomeScore), ag = Number(rg.AwayScore);
+    const cur = refAgg.get(rn) ?? { sport: String(rg.Sport), games: 0, hw: 0, dr: 0, aw: 0, o25: 0, btts: 0, tg: 0 };
+    cur.games++;
+    if (hg > ag) cur.hw++;
+    else if (hg === ag) cur.dr++;
+    else cur.aw++;
+    cur.tg += hg + ag;
+    if (String(rg.Sport) === "football") {
+      if (hg + ag >= 3) cur.o25++;
+      if (hg > 0 && ag > 0) cur.btts++;
+    }
+    refAgg.set(rn, cur);
+  }
+  for (const [rn, v] of refAgg.entries()) {
+    await sql`INSERT INTO referee_stats ("RefereeName","Sport","Games","HomeWins","Draws","AwayWins","Over25","Btts","TotalGoals","UpdatedAt")
+      VALUES (${rn}, ${v.sport}, ${v.games}, ${v.hw}, ${v.dr}, ${v.aw}, ${v.o25}, ${v.btts}, ${v.tg}, now())
+      ON CONFLICT ("RefereeName") DO UPDATE SET "Games" = EXCLUDED."Games", "HomeWins" = EXCLUDED."HomeWins", "Draws" = EXCLUDED."Draws", "AwayWins" = EXCLUDED."AwayWins", "Over25" = EXCLUDED."Over25", "Btts" = EXCLUDED."Btts", "TotalGoals" = EXCLUDED."TotalGoals", "UpdatedAt" = now()`;
+  }
+
+  // 5c. Compute live Brier Score across finished predictions in daily_slates (lower = better probability accuracy)
   const brierSeen = new Set<string>();
   const brierAcc = new Map<string, { n: number; sumSq: number }>();
   for (const r of slates) {
@@ -342,7 +380,7 @@ export async function runLearningPipeline() {
       ON CONFLICT ("ModelName") DO UPDATE SET "SampleSize" = EXCLUDED."SampleSize", "BrierScore" = EXCLUDED."BrierScore", "UpdatedAt" = now()`;
   }
 
-  return { archived, elos: eloMap.size, baselines: lgMap.size, settled, alertsLogged, brierModels: brierAcc.size };
+  return { archived, elos: eloMap.size, baselines: lgMap.size, referees: refAgg.size, settled, alertsLogged, brierModels: brierAcc.size };
 }
 
 export async function runWeeklyCalibration() {

@@ -12,6 +12,41 @@ export default async function handler(req: any, res: any) {
   const cronSecret = process.env.CRON_SECRET;
   const isCronAuth = Boolean(cronSecret && String(req.headers?.authorization ?? "") === `Bearer ${cronSecret}`);
 
+  // Task: Pre-warm Gemini AI analysis for the top GOLD PICK / highest-edge upcoming match (no new Vercel fn)
+  if (task === "goldbrief") {
+    if (!sql) return res.status(200).json({ ok: false, reason: "no_db" });
+    const host = req.headers?.host;
+    const proto = req.headers?.["x-forwarded-proto"] ?? "https";
+    if (!host) return res.status(400).json({ ok: false });
+    const slates = dateStr
+      ? await sql`SELECT "PayloadJson" FROM daily_slates WHERE "Date" = ${dateStr} ORDER BY "UpdatedAt" DESC LIMIT 2`
+      : await sql`SELECT "PayloadJson" FROM daily_slates ORDER BY "UpdatedAt" DESC LIMIT 2`;
+    let bestId = "";
+    let bestScore = -1;
+    for (const r of slates) {
+      try {
+        const slate = JSON.parse(String(r.PayloadJson));
+        for (const it of slate?.items ?? []) {
+          const m = it?.match, p = it?.prediction, mo = it?.marketOdds;
+          if (!m || !p || m.status !== "upcoming") continue;
+          const sc = (mo?.sharpEdgePct ?? 0) * 3 + (mo?.bestValuePct ?? 0) * 2 + Number(p.bestPick?.confidence ?? 0);
+          if (sc > bestScore) { bestScore = sc; bestId = String(m.id); }
+        }
+      } catch { /* ignore */ }
+    }
+    if (!bestId) return res.status(200).json({ ok: true, warmed: 0 });
+    try {
+      const r = await fetch(`${proto}://${host}/api/matches/${encodeURIComponent(bestId)}/ai-analysis?date=${encodeURIComponent(dateStr)}&lang=${lang}&refresh=true`, {
+        method: "POST",
+        headers: cronSecret ? { Authorization: `Bearer ${cronSecret}` } : undefined,
+        signal: AbortSignal.timeout(15000)
+      });
+      return res.status(200).json({ ok: r.ok, warmed: 1, matchId: bestId });
+    } catch {
+      return res.status(200).json({ ok: false, matchId: bestId });
+    }
+  }
+
   // Task: Post-mortem review of recent lost high-confidence alerts via Gemini Flash (keeps Hobby 12-fn limit)
   if (task === "postmortem") {
     if (!sql) return res.status(200).json({ mode: "rules", headline: isEl ? "Χωρίς δεδομένα DB" : "No DB data", bullets: [], updatedAt: new Date().toISOString() });

@@ -21,3 +21,8 @@ jobs:
             -H "x-vercel-protection-bypass: $VERCEL_BYPASS_SECRET" \
             "https://edgepulse-tau.vercel.app/api/analytics/briefing?date=${DATE_STR}&lang=el&refresh=true"
           echo ""
+          curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "x-vercel-protection-bypass: $VERCEL_BYPASS_SECRET" \
+            "https://edgepulse-tau.vercel.app/api/analytics/briefing?task=goldbrief&date=${DATE_STR}&lang=el"
+          echo ""

@@ -583,13 +583,15 @@ export async function GET(request: Request) {
   const baselineMap = new Map<string, number>();
   const weightMap = new Map<string, { homeAdv: number; formWeight: number; o25Bias: number; bttsBias: number }>();
   const lgWeightMap = new Map<string, { homeAdv: number; o25Bias: number; bttsBias: number }>();
+  const refStatsMap = new Map<string, { games: number; homeWinPct: number; drawPct: number; awayWinPct: number; over25Pct: number; bttsPct: number }>();
   if (sql) {
     try {
-      const [elos, baselines, weights, lgWeights] = await Promise.all([
+      const [elos, baselines, weights, lgWeights, refRows] = await Promise.all([
         sql`SELECT "Key","Elo" FROM team_elo`,
         sql`SELECT "Key","AvgTotal" FROM league_baselines WHERE "Games" >= 5`,
         sql`SELECT "Sport","HomeAdv","FormWeight","O25Bias","BttsBias" FROM model_weights`,
-        sql`SELECT "Key","HomeAdv","O25Bias","BttsBias" FROM league_weights WHERE "SampleSize" >= 15`
+        sql`SELECT "Key","HomeAdv","O25Bias","BttsBias" FROM league_weights WHERE "SampleSize" >= 15`,
+        sql`SELECT "RefereeName","Games","HomeWins","Draws","AwayWins","Over25","Btts" FROM referee_stats WHERE "Games" >= 1`
       ]);
       for (const e of elos) eloMap.set(String(e.Key), Number(e.Elo));
       for (const b of baselines) baselineMap.set(String(b.Key), Number(b.AvgTotal));
@@ -604,10 +606,35 @@ export async function GET(request: Request) {
           homeAdv: Number(lw.HomeAdv), o25Bias: Number(lw.O25Bias), bttsBias: Number(lw.BttsBias)
         });
       }
+      for (const rr of refRows) {
+        const g = Math.max(1, Number(rr.Games));
+        refStatsMap.set(String(rr.RefereeName).toLowerCase(), {
+          games: Number(rr.Games),
+          homeWinPct: Math.round((Number(rr.HomeWins) / g) * 100),
+          drawPct: Math.round((Number(rr.Draws) / g) * 100),
+          awayWinPct: Math.round((Number(rr.AwayWins) / g) * 100),
+          over25Pct: Math.round((Number(rr.Over25) / g) * 100),
+          bttsPct: Math.round((Number(rr.Btts) / g) * 100)
+        });
+      }
     } catch { /* tables may not exist on very first run */ }
   }
 
   const items = sorted.map((m) => {
+    const dbRef = m.referee && !m.referee.isEstimated ? refStatsMap.get(String(m.referee.name).toLowerCase()) : undefined;
+    if (dbRef) {
+      m.referee = {
+        ...m.referee,
+        gamesOfficiated: dbRef.games,
+        homeWinPct: dbRef.homeWinPct,
+        drawPct: dbRef.drawPct,
+        awayWinPct: dbRef.awayWinPct,
+        over25Pct: dbRef.over25Pct,
+        bttsPct: dbRef.bttsPct,
+        statsEstimated: dbRef.games < 3
+      };
+      m.origin = { ...m.origin, refereeSource: `Neon DB (${dbRef.games} ματς)` };
+    }
     const w = weightMap.get(m.sport);
     const lw = lgWeightMap.get(`${m.sport}|${m.league}`);
     const hElo = eloMap.get(`${m.sport}|${m.home.name}`);
