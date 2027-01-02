@@ -71,6 +71,7 @@ export default async function handler(req: any, res: any) {
   let coaches: string[] = [];
   let liveTeamStats: any[] = [];
   let liveSubs: any[] = [];
+  let keyPlayers: any[] = [];
   if (sql) {
     try {
       const hKey = `${m.sport}|${String(m.home.name).trim()}`;
@@ -97,6 +98,7 @@ export default async function handler(req: any, res: any) {
         coaches = (mc?.lineups ?? []).map((l: any) => l?.coach ? `${l.team}: ${l.coach}` : "").filter(Boolean);
         liveTeamStats = (mc?.teamStats ?? []).slice(0, 14);
         liveSubs = (mc?.substitutions ?? []).slice(0, 12);
+        keyPlayers = (mc?.players ?? []).slice(0, 12);
       }
     } catch { /* ignore */ }
   }
@@ -132,6 +134,7 @@ export default async function handler(req: any, res: any) {
         liveMinute: m.minute ?? null,
         liveTeamStats: liveTeamStats.length > 0 ? liveTeamStats : undefined,
         liveSubstitutions: liveSubs.length > 0 ? liveSubs : undefined,
+        keyPlayers: keyPlayers.length > 0 ? keyPlayers : undefined,
         h2h: (m.h2h ?? []).slice(0, 4),
         marketOdds: mo ?? null,
         injuries
@@ -139,49 +142,49 @@ export default async function handler(req: any, res: any) {
       const isLive = m.status === "live";
       const prompt = question
         ? (isEl
-            ? `Είσαι επαγγελματίας αναλυτής στοιχήματος του EdgePulse. Απάντησε ΣΥΝΤΟΜΑ (2-4 προτάσεις σε συνεχόμενο κειμενάκι, ΟΧΙ bullets) στην ερώτηση χρήστη "${question}" βάσει των live δεδομένων του αγώνα (συμπεριλαμβανομένων απουσιών, φόρμας, Elo, διαιτητή, live stats, προπονητών, αγοράς). Επέστρεψε ΜΟΝΟ JSON: {"tag":"Solid","confidenceAdjust":0,"summary":"απάντηση","bullets":[],"risks":[],"verdict":"${isLive ? "Live παρακολούθηση" : "Απάντηση"}"}.\n\n${JSON.stringify(payloadObj)}`
-            : `You are EdgePulse's sharp betting analyst. Answer briefly (2-4 flowing sentences, NO bullets) the user question "${question}" using the match JSON. Return ONLY JSON: {"tag":"Solid","confidenceAdjust":0,"summary":"answer","bullets":[],"risks":[],"verdict":"Answer"}.\n\n${JSON.stringify(payloadObj)}`)
+            ? `Είσαι επαγγελματίας αναλυτής στοιχήματος του EdgePulse. Απάντησε ΑΠΕΥΘΕΙΑΣ και ΣΥΝΤΟΜΑ (2-4 προτάσεις σε συνεχόμενο κειμενάκι, ΟΧΙ bullets) στην ερώτηση του χρήστη: "${question}". Βάσισε την απάντηση στα live δεδομένα του JSON (φόρμα, απουσίες, παίκτες/επιρρέπεια σε φάουλ-κάρτες-λάθη, Elo, διαιτητή, live stats, προπονητές, αγορά). Επέστρεψε ΜΟΝΟ JSON: {"tag":"Solid","confidenceAdjust":0,"stakeMultiplier":1,"summary":"άμεση απάντηση στην ερώτηση","bullets":[],"risks":[],"verdict":"Απάντηση"}.\n\n${JSON.stringify(payloadObj)}`
+            : `You are EdgePulse's sharp betting analyst. Answer DIRECTLY and concisely (2-4 flowing sentences, NO bullets) the user question: "${question}" using the match JSON. Return ONLY JSON: {"tag":"Solid","confidenceAdjust":0,"stakeMultiplier":1,"summary":"direct answer","bullets":[],"risks":[],"verdict":"Answer"}.\n\n${JSON.stringify(payloadObj)}`)
         : isEl
-        ? `Είσαι κορυφαίος επαγγελματίας αναλυτής στοιχήματος του EdgePulse. ΜΗΝ αλλάξεις τα μαθηματικά. Αν έχεις πρόσβαση σε Google Search, έλεγξε γρήγορα πρόσφατες δηλώσεις προπονητών/ειδήσεις τελευταίας στιγμής. Εξέτασε αναλυτικά:
-1) Απουσίες/τραυματισμούς βασικών παικτών (injuries)
+        ? `Είσαι κορυφαίος επαγγελματίας αναλυτής στοιχήματος του EdgePulse. ΜΗΝ αλλάξεις τα μαθηματικά. Εξέτασε αναλυτικά:
+1) Απουσίες/τραυματισμούς βασικών παικτών (injuries) & αν υπάρχουν παίκτες με προδιάθεση σε φάουλ, κάρτες ή λάθη (keyPlayers / discipline)
 2) Κρισιμότητα αγώνα / κατηγορία (tier, βαθμολογικό κίνητρο, κύπελλο/φιλικό)
 3) Αν πρόκειται για ντέρμπι/μεγάλη αντιπαλότητα (αυξημένα φάουλ, κάρτες, νευρικότητα, κίνδυνος κόκκινης)
-4) Προπονητές & τακτική φιλοσοφία (επιθετικό vs αμυντικό στυλ, pressing — και τυχόν πραγματικές δηλώσεις πριν το ματς)
+4) Προπονητές & τακτική φιλοσοφία (επιθετικό vs αμυντικό στυλ, pressing)
 5) Προφίλ διαιτητή (αυστηρός/επιεικής, κάρτες/φάουλ/πέναλτι — ΜΟΝΟ αν statsVerified=true)
 6) Περίεργα συμβάντα στα τελευταία ματς & αξία αγοράς (+EV, steam moves)
 ${isLive ? "7) LIVE ΕΞΕΛΙΞΗ: Ο αγώνας είναι ήδη LIVE! Ανάλυσε το σκορ, το λεπτό, τα live στατιστικά (σουτ/κατοχή/κόρνερ/κάρτες), τις αλλαγές και εκτίμησε ΤΙ ΕΙΝΑΙ ΠΙΟ ΠΙΘΑΝΟ ΝΑ ΓΙΝΕΙ ΣΤΗ ΣΥΝΕΧΕΙΑ! ΜΗΝ γράψεις 'Περίμενε ενδεκάδες'!" : ""}
-Επέστρεψε ΜΟΝΟ έγκυρο JSON (χωρίς markdown fences) με ΕΝΑ καλογραμμένο, συνεχόμενο κειμενάκι (ΟΧΙ bullets — βάλε bullets: []): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"summary":"4-6 περιεκτικές προτάσεις σε ρέουσα παράγραφο στα ελληνικά που καλύπτουν φόρμα, απουσίες, προπονητές, διαιτητή, ντέρμπι/κρισιμότητα και τι αναμένεται","bullets":[],"risks":["1-2 σύντομοι κίνδυνοι"],"verdict":"${isLive ? "Live παρακολούθηση|Προσοχή|Skip" : "Παίζεται|Περίμενε ενδεκάδες|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`
-        : `You are EdgePulse's sharp betting analyst. Do NOT alter model math. If Google Search is available, check latest team news & manager quotes. Evaluate: (1) injuries, (2) stakes/tier, (3) derby intensity, (4) coach tactical style & pre-match quotes, (5) referee strictness (only if statsVerified=true), (6) recent anomalies & market value. ${isLive ? "(7) LIVE EVOLUTION: Analyze current score, minute, live stats/subs & what is most likely to happen next! Do NOT say 'Wait for lineups'!" : ""} Return ONLY strict JSON (no markdown, flowing prose NOT bullets — set bullets: []): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"summary":"4-6 flowing sentences","bullets":[],"risks":["1-2 concise risks"],"verdict":"${isLive ? "Live watch|Caution|Skip" : "Play|Wait for lineups|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`;
+Επέστρεψε ΜΟΝΟ έγκυρο JSON (χωρίς markdown fences) με ΕΝΑ καλογραμμένο, συνεχόμενο κειμενάκι (ΟΧΙ bullets — βάλε bullets: []): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"stakeMultiplier":1.0,"summary":"4-6 περιεκτικές προτάσεις σε ρέουσα παράγραφο στα ελληνικά","bullets":[],"risks":["1-2 σύντομοι κίνδυνοι"],"verdict":"${isLive ? "Live παρακολούθηση|Προσοχή|Skip" : "Παίζεται|Περίμενε ενδεκάδες|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`
+        : `You are EdgePulse's sharp betting analyst. Do NOT alter model math. Evaluate: (1) injuries & players prone to fouls/cards/errors, (2) stakes/tier, (3) derby intensity, (4) coach tactical style, (5) referee strictness (only if statsVerified=true), (6) recent anomalies & market value. ${isLive ? "(7) LIVE EVOLUTION: Analyze current score, minute, live stats/subs & what is most likely to happen next! Do NOT say 'Wait for lineups'!" : ""} Return ONLY strict JSON (flowing prose NOT bullets — set bullets: []): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"stakeMultiplier":1.0,"summary":"4-6 flowing sentences","bullets":[],"risks":["1-2 concise risks"],"verdict":"${isLive ? "Live watch|Caution|Skip" : "Play|Wait for lineups|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`;
 
-      const callGemini = async (withSearch: boolean) => {
-        const body: any = withSearch
-          ? { contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.25 } }
-          : { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.25 } };
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+      const callGeminiModel = async (model: string) => {
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(20000)
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.25 } }),
+          signal: AbortSignal.timeout(18000)
         });
         if (!r.ok) {
-          console.error(`Gemini (${withSearch ? "search" : "json"}) HTTP ${r.status}`);
+          console.error(`Gemini (${model}) HTTP ${r.status}`);
           return null;
         }
         const doc = await r.json();
         const rawText = String(doc?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
         if (!rawText) {
-          console.error(`Gemini (${withSearch ? "search" : "json"}) empty text`);
+          console.error(`Gemini (${model}) empty text`);
           return null;
         }
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
         if (!jsonMatch) {
-          console.error(`Gemini (${withSearch ? "search" : "json"}) non-JSON output`);
+          console.error(`Gemini (${model}) non-JSON output`);
           return null;
         }
         const parsed = JSON.parse(jsonMatch[0]);
+        const mult = Number(parsed.stakeMultiplier);
+        const stakeMultiplier = Number.isFinite(mult) ? Math.max(0.25, Math.min(1.5, Math.round(mult * 4) / 4)) : 1;
         return {
-          matchId, mode: "gemini", grounded: withSearch, tag: parsed.tag ?? "Solid",
+          matchId, mode: "gemini", model, tag: parsed.tag ?? "Solid",
           confidenceAdjust: Math.max(-10, Math.min(10, Number(parsed.confidenceAdjust ?? 0))),
+          stakeMultiplier,
           summary: String(parsed.summary ?? ""),
           bullets: [],
           risks: Array.isArray(parsed.risks) ? parsed.risks : [],
@@ -190,9 +193,22 @@ ${isLive ? "7) LIVE ΕΞΕΛΙΞΗ: Ο αγώνας είναι ήδη LIVE! Αν
         };
       };
 
-      // Try grounded Gemini Flash (Google Search for real manager quotes & breaking news) first; fallback to fast JSON mode
-      result = (await callGemini(true).catch(() => null)) ?? (await callGemini(false).catch(() => null));
+      // Avoid google_search grounding first (hits HTTP 429 on free tier). Rotate across fast Gemini models instead!
+      result = (await callGeminiModel("gemini-2.5-flash").catch(() => null))
+        ?? (await callGeminiModel("gemini-2.0-flash").catch(() => null))
+        ?? (await callGeminiModel("gemini-flash-latest").catch(() => null));
     } catch { /* fallback to rules */ }
+  }
+
+  if (!result && question) {
+    return res.status(200).json({
+      matchId, mode: "unavailable", tag: "Skip", confidenceAdjust: 0, stakeMultiplier: 1,
+      summary: isEl
+        ? "Το Gemini AI δεν μπόρεσε να απαντήσει αυτή τη στιγμή (προσωρινό rate limit/429). Δοκίμασε ξανά σε 1 λεπτό."
+        : "Gemini AI is temporarily unavailable (rate limit/429). Please retry in a minute.",
+      bullets: [], risks: [], injuries, verdict: "Retry",
+      updatedAt: new Date().toISOString(), cached: false
+    });
   }
 
   if (!result) {

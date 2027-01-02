@@ -559,7 +559,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                                 : undefined
                         }
                       >
-                        {ai.tag} • {ai.verdict}
+                        {ai.tag} • {ai.verdict}{ai.stakeMultiplier && ai.stakeMultiplier !== 1 ? ` • Stake ${ai.stakeMultiplier}x` : ""}
                       </span>
                     )}
                   </h4>

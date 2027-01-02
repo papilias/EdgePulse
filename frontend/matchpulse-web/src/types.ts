@@ -318,6 +318,7 @@ export interface AiAnalysisDto {
   mode: string;
   tag: string;
   confidenceAdjust: number;
+  stakeMultiplier?: number;
   summary: string;
   bullets: string[];
   risks: string[];
