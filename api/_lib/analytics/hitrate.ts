@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { ensureTables, getSql } from "../_lib/db.js";
+import { ensureTables, getSql } from "../db.js";
 
 function gradePick(shortLabel: string, homeShort: string, awayShort: string, hg: number, ag: number): boolean | null {
   const lbl = shortLabel.toUpperCase();

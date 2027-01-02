@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { getSql } from "../_lib/db.js";
-import { ensureLearningTables } from "../_lib/learning.js";
+import { getSql } from "../db.js";
+import { ensureLearningTables } from "../learning.js";
 
 export default async function handler(_req: any, res: any) {
   const sql = getSql();

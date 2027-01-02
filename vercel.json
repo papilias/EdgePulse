@@ -30,6 +30,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/api/analytics/(hitrate|backtest|elo|performance|briefing)", "destination": "/api/analytics?type=$1" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/|assets/|favicon\\.png|manifest\\.json|robots\\.txt|sitemap\\.xml).*)", "destination": "/index.html" }
   ]

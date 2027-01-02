@@ -134,3 +134,39 @@ const dict = {
 export function t(lang: Lang, key: keyof typeof dict.el): string {
   return dict[lang][key] ?? dict.en[key];
 }
+
+const COUNTRY_EL: Record<string, string> = {
+  england: "Αγγλία", scotland: "Σκωτία", wales: "Ουαλία", "northern ireland": "Βόρεια Ιρλανδία",
+  ireland: "Ιρλανδία", spain: "Ισπανία", italy: "Ιταλία", germany: "Γερμανία", france: "Γαλλία",
+  greece: "Ελλάδα", cyprus: "Κύπρος", portugal: "Πορτογαλία", netherlands: "Ολλανδία",
+  belgium: "Βέλγιο", turkey: "Τουρκία", switzerland: "Ελβετία", austria: "Αυστρία",
+  poland: "Πολωνία", denmark: "Δανία", sweden: "Σουηδία", norway: "Νορβηγία", finland: "Φινλανδία",
+  iceland: "Ισλανδία", croatia: "Κροατία", serbia: "Σερβία", slovenia: "Σλοβενία",
+  slovakia: "Σλοβακία", "czech republic": "Τσεχία", czechia: "Τσεχία", hungary: "Ουγγαρία",
+  romania: "Ρουμανία", bulgaria: "Βουλγαρία", ukraine: "Ουκρανία", russia: "Ρωσία",
+  bosnia: "Βοσνία", "bosnia and herzegovina": "Βοσνία & Ερζεγοβίνη", montenegro: "Μαυροβούνιο",
+  albania: "Αλβανία", "north macedonia": "Βόρεια Μακεδονία", georgia: "Γεωργία", armenia: "Αρμενία",
+  azerbaijan: "Αζερμπαϊτζάν", estonia: "Εσθονία", latvia: "Λετονία", lithuania: "Λιθουανία",
+  luxembourg: "Λουξεμβούργο", malta: "Μάλτα", andorra: "Ανδόρα", gibraltar: "Γιβραλτάρ",
+  "faroe islands": "Νήσοι Φερόε", israel: "Ισραήλ", brazil: "Βραζιλία", argentina: "Αργεντινή",
+  uruguay: "Ουρουγουάη", chile: "Χιλή", colombia: "Κολομβία", ecuador: "Εκουαδόρ", peru: "Περού",
+  paraguay: "Παραγουάη", bolivia: "Βολιβία", venezuela: "Βενεζουέλα", mexico: "Μεξικό",
+  usa: "ΗΠΑ", "united states": "ΗΠΑ", canada: "Καναδάς", "costa rica": "Κόστα Ρίκα",
+  jamaica: "Τζαμάικα", panama: "Παναμάς", honduras: "Ονδούρα", guatemala: "Γουατεμάλα",
+  australia: "Αυστραλία", "new zealand": "Νέα Ζηλανδία", japan: "Ιαπωνία", "south korea": "Νότια Κορέα",
+  china: "Κίνα", india: "Ινδία", thailand: "Ταϊλάνδη", vietnam: "Βιετνάμ", indonesia: "Ινδονησία",
+  malaysia: "Μαλαισία", cambodia: "Καμπότζη", qatar: "Κατάρ", uae: "ΗΑΕ",
+  "united arab emirates": "ΗΑΕ", "saudi arabia": "Σαουδική Αραβία", iran: "Ιράν", iraq: "Ιράκ",
+  jordan: "Ιορδανία", kuwait: "Κουβέιτ", bahrain: "Μπαχρέιν", oman: "Ομάν",
+  egypt: "Αίγυπτος", morocco: "Μαρόκο", tunisia: "Τυνησία", algeria: "Αλγερία",
+  nigeria: "Νιγηρία", ghana: "Γκάνα", senegal: "Σενεγάλη", cameroon: "Καμερούν",
+  "ivory coast": "Ακτή Ελεφαντοστού", "south africa": "Νότια Αφρική", tanzania: "Τανζανία",
+  kenya: "Κένυα", gabon: "Γκαμπόν", angola: "Ανγκόλα", zambia: "Ζάμπια",
+  europe: "Ευρώπη", world: "Κόσμος"
+};
+
+export function localizeCountry(country: string, lang: Lang): string {
+  if (lang !== "el" || !country) return country;
+  const norm = country.replace(/-/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  return COUNTRY_EL[norm] ?? country;
+}

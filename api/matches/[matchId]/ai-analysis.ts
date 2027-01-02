@@ -145,8 +145,8 @@ export default async function handler(req: any, res: any) {
 5) Προφίλ διαιτητή (αυστηρός/επιεικής, κάρτες/φάουλ/πέναλτι — ΜΟΝΟ αν statsVerified=true)
 6) Περίεργα συμβάντα στα τελευταία ματς & αξία αγοράς (+EV, steam moves)
 ${isLive ? "7) LIVE ΕΞΕΛΙΞΗ: Ο αγώνας είναι ήδη LIVE! Ανάλυσε το σκορ, το λεπτό, τα live στατιστικά (σουτ/κατοχή/κόρνερ/κάρτες), τις αλλαγές και εκτίμησε ΤΙ ΕΙΝΑΙ ΠΙΟ ΠΙΘΑΝΟ ΝΑ ΓΙΝΕΙ ΣΤΗ ΣΥΝΕΧΕΙΑ! ΜΗΝ γράψεις 'Περίμενε ενδεκάδες'!" : ""}
-Επέστρεψε ΜΟΝΟ έγκυρο JSON (χωρίς markdown fences): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"summary":"3-4 περιεκτικές προτάσεις στα ελληνικά","bullets":["4-6 σύντομα bullets"],"risks":["2-3 συγκεκριμένοι κίνδυνοι"],"verdict":"${isLive ? "Live παρακολούθηση|Προσοχή|Skip" : "Παίζεται|Περίμενε ενδεκάδες|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`
-        : `You are EdgePulse's sharp betting analyst. Do NOT alter model math. If Google Search is available, check latest team news & manager quotes. Evaluate: (1) injuries, (2) stakes/tier, (3) derby intensity, (4) coach tactical style & pre-match quotes, (5) referee strictness (only if statsVerified=true), (6) recent anomalies & market value. ${isLive ? "(7) LIVE EVOLUTION: Analyze current score, minute, live stats/subs & what is most likely to happen next! Do NOT say 'Wait for lineups'!" : ""} Return ONLY strict JSON (no markdown): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"summary":"3-4 sentences","bullets":["4-6 bullets"],"risks":["2-3 risks"],"verdict":"${isLive ? "Live watch|Caution|Skip" : "Play|Wait for lineups|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`;
+Επέστρεψε ΜΟΝΟ έγκυρο JSON (χωρίς markdown fences) με ΕΝΑ καλογραμμένο, συνεχόμενο κειμενάκι (ΟΧΙ bullets — βάλε bullets: []): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"summary":"4-6 περιεκτικές προτάσεις σε ρέουσα παράγραφο στα ελληνικά που καλύπτουν φόρμα, απουσίες, προπονητές, διαιτητή, ντέρμπι/κρισιμότητα και τι αναμένεται","bullets":[],"risks":["1-2 σύντομοι κίνδυνοι"],"verdict":"${isLive ? "Live παρακολούθηση|Προσοχή|Skip" : "Παίζεται|Περίμενε ενδεκάδες|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`
+        : `You are EdgePulse's sharp betting analyst. Do NOT alter model math. If Google Search is available, check latest team news & manager quotes. Evaluate: (1) injuries, (2) stakes/tier, (3) derby intensity, (4) coach tactical style & pre-match quotes, (5) referee strictness (only if statsVerified=true), (6) recent anomalies & market value. ${isLive ? "(7) LIVE EVOLUTION: Analyze current score, minute, live stats/subs & what is most likely to happen next! Do NOT say 'Wait for lineups'!" : ""} Return ONLY strict JSON (no markdown, flowing prose NOT bullets — set bullets: []): {"tag":"High Value|Solid|Trap Game|Skip","confidenceAdjust":0,"summary":"4-6 flowing sentences","bullets":[],"risks":["1-2 concise risks"],"verdict":"${isLive ? "Live watch|Caution|Skip" : "Play|Wait for lineups|Skip"}"}.\n\n${JSON.stringify(payloadObj)}`;
 
       const callGemini = async (withSearch: boolean) => {
         const body: any = withSearch
@@ -158,18 +158,27 @@ ${isLive ? "7) LIVE ΕΞΕΛΙΞΗ: Ο αγώνας είναι ήδη LIVE! Αν
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(20000)
         });
-        if (!r.ok) return null;
+        if (!r.ok) {
+          console.error(`Gemini (${withSearch ? "search" : "json"}) HTTP ${r.status}`);
+          return null;
+        }
         const doc = await r.json();
         const rawText = String(doc?.candidates?.[0]?.content?.parts?.[0]?.text ?? "").trim();
-        if (!rawText) return null;
+        if (!rawText) {
+          console.error(`Gemini (${withSearch ? "search" : "json"}) empty text`);
+          return null;
+        }
         const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) return null;
+        if (!jsonMatch) {
+          console.error(`Gemini (${withSearch ? "search" : "json"}) non-JSON output`);
+          return null;
+        }
         const parsed = JSON.parse(jsonMatch[0]);
         return {
           matchId, mode: "gemini", grounded: withSearch, tag: parsed.tag ?? "Solid",
           confidenceAdjust: Math.max(-10, Math.min(10, Number(parsed.confidenceAdjust ?? 0))),
           summary: String(parsed.summary ?? ""),
-          bullets: Array.isArray(parsed.bullets) ? parsed.bullets : [],
+          bullets: [],
           risks: Array.isArray(parsed.risks) ? parsed.risks : [],
           injuries, verdict: String(parsed.verdict ?? (isLive ? (isEl ? "Live παρακολούθηση" : "Live watch") : (isEl ? "Παίζεται" : "Play"))),
           updatedAt: new Date().toISOString(), cached: false
@@ -204,12 +213,18 @@ ${isLive ? "7) LIVE ΕΞΕΛΙΞΗ: Ο αγώνας είναι ήδη LIVE! Αν
           : tag === "Trap Game"
             ? (isEl ? "Περίμενε ενδεκάδες" : "Wait for lineups")
             : (isEl ? "Παίζεται" : "Play");
+    const partsEl: string[] = [];
+    if (isLive && m.score) partsEl.push(`Ο αγώνας βρίσκεται live (${m.minute ?? "LIVE"}) με σκορ ${m.score.home}-${m.score.away}.`);
+    partsEl.push(`Η βασική πρόταση του μοντέλου είναι «${p.bestPick?.label}» (${p.bestPick?.confidence}%, fair @${Number(p.bestPick?.fairOdd ?? 0).toFixed(2)}) με προβλεπόμενα xG ${p.expectedHome} - ${p.expectedAway}.`);
+    if (hasLast5) partsEl.push(`Η πρόσφατη φόρμα (Last-5) είναι ${m.home.shortName} [${(m.home.form ?? []).join("")}] έναντι ${m.away.shortName} [${(m.away.form ?? []).join("")}].`);
+    if (homeElo !== null && awayElo !== null) partsEl.push(`Το Elo Rating δείχνει ${m.home.shortName} ${homeElo} έναντι ${m.away.shortName} ${awayElo} (διαφορά ${homeElo - awayElo >= 0 ? "+" : ""}${Math.round((homeElo - awayElo) * 10) / 10}).`);
+    if (injuries.length > 0) partsEl.push(`Καταγράφονται ${injuries.length} απουσίες (μεταξύ άλλων: ${injuries.slice(0, 3).join(", ")}).`);
+    if (mo?.bestValuePct >= 4) partsEl.push(`Εντοπίζεται θετικό value +${mo.bestValuePct}% στην επιλογή ${mo.bestValueSide}.`);
     result = {
       matchId, mode: "rules", tag, confidenceAdjust: hasLast5 ? 0 : -6,
-      summary: isEl
-        ? `${isLive && m.score ? `Live (${m.minute ?? "LIVE"}): ${m.score.home}-${m.score.away}. ` : ""}Αξιολόγηση για «${p.bestPick?.label}» (${p.bestPick?.confidence}%, fair @${Number(p.bestPick?.fairOdd ?? 0).toFixed(2)}) με xG ${p.expectedHome} - ${p.expectedAway}.`
-        : `${isLive && m.score ? `Live (${m.minute ?? "LIVE"}): ${m.score.home}-${m.score.away}. ` : ""}Assessment for ${p.bestPick?.label} (${p.bestPick?.confidence}%, fair @${Number(p.bestPick?.fairOdd ?? 0).toFixed(2)}).`,
-      bullets, risks, injuries,
+      summary: isEl ? partsEl.join(" ") : `${isLive && m.score ? `Live (${m.minute ?? "LIVE"}): ${m.score.home}-${m.score.away}. ` : ""}Model pick: ${p.bestPick?.label} (${p.bestPick?.confidence}%, fair @${Number(p.bestPick?.fairOdd ?? 0).toFixed(2)}). ${bullets.join(" ")}`,
+      bullets: [],
+      risks, injuries,
       verdict,
       updatedAt: new Date().toISOString(), cached: false
     };

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { fetchAiAnalysis, fetchMatchCenter, simulateMatch } from "../api";
-import { t } from "../i18n";
+import { localizeCountry, t } from "../i18n";
 import type { AiAnalysisDto, Lang, MatchCenterDto, MatchWithPredictionDto, PredictionDto } from "../types";
 import { CompBar, RadarChart, ScoreHeatmap, StrictnessGauge } from "./Charts";
 import { PitchLineups } from "./PitchLineups";
@@ -245,7 +245,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span className={`sport-chip chip-${m.sport}`}>{m.flag} {m.league}</span>
               <span className={`source-tag ${m.origin.mode === "LIVE" ? "live" : ""}`}>{m.origin.mode}</span>
-              <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{m.country} • {m.tier}</span>
+              <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{localizeCountry(m.country, lang)} • {m.tier}</span>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <button className="ghost-btn btn-sm" onClick={() => onToggleSlip({ match: m, prediction: pred })}>
@@ -873,7 +873,7 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
                     <div className="panel" style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
                       <h4 className="panel-title" style={{ width: "100%" }}><span>{r.name}</span><span className="panel-sub">{r.gamesOfficiated} games</span></h4>
                       <StrictnessGauge score={r.strictness} label={sLabel} />
-                      <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 6 }}>{r.country}</div>
+                      <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 6 }}>{localizeCountry(r.country, lang)}</div>
                     </div>
                     <div className="panel">
                       <h4 className="panel-title">Referee Averages</h4>

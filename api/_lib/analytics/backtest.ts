@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { ensureTables, getSql } from "../_lib/db.js";
+import { ensureTables, getSql } from "../db.js";
 
 export default async function handler(req: any, res: any) {
   const sql = getSql();

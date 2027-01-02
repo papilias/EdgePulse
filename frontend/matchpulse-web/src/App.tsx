@@ -4,30 +4,13 @@ import { CountryFlag } from "./components/CountryFlag";
 import { FunBetsView } from "./components/FunBetsView";
 import { MatchRow } from "./components/MatchRow";
 import { TrendsView } from "./components/TrendsView";
-import { t } from "./i18n";
+import { localizeCountry, t } from "./i18n";
 import type { Lang, MatchWithPredictionDto, ProviderDiagnosticDto, ProviderSettings, SlipItem, TabId } from "./types";
 
 const MatchDetailDrawer = lazy(() => import("./components/MatchDetailDrawer").then((m) => ({ default: m.MatchDetailDrawer })));
 const ProfitSimulator = lazy(() => import("./components/ProfitSimulator").then((m) => ({ default: m.ProfitSimulator })));
 const SettingsModal = lazy(() => import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal })));
 const SlipDrawer = lazy(() => import("./components/SlipDrawer").then((m) => ({ default: m.SlipDrawer })));
-
-const COUNTRY_EL: Record<string, string> = {
-  England: "Αγγλία", Scotland: "Σκωτία", Wales: "Ουαλία", "Northern Ireland": "Βόρεια Ιρλανδία",
-  Ireland: "Ιρλανδία", Spain: "Ισπανία", Italy: "Ιταλία", Germany: "Γερμανία", France: "Γαλλία",
-  Greece: "Ελλάδα", Cyprus: "Κύπρος", Portugal: "Πορτογαλία", Netherlands: "Ολλανδία",
-  Belgium: "Βέλγιο", Turkey: "Τουρκία", Switzerland: "Ελβετία", Austria: "Αυστρία",
-  Poland: "Πολωνία", Denmark: "Δανία", Sweden: "Σουηδία", Norway: "Νορβηγία",
-  Croatia: "Κροατία", Serbia: "Σερβία", Romania: "Ρουμανία", Bulgaria: "Βουλγαρία",
-  Brazil: "Βραζιλία", Argentina: "Αργεντινή", Mexico: "Μεξικό", USA: "ΗΠΑ",
-  Australia: "Αυστραλία", Japan: "Ιαπωνία", Israel: "Ισραήλ", Morocco: "Μαρόκο",
-  Egypt: "Αίγυπτος", Tunisia: "Τυνησία", Algeria: "Αλγερία", Gabon: "Γκαμπόν",
-  Iraq: "Ιράκ", "Saudi Arabia": "Σαουδική Αραβία", Europe: "Ευρώπη", World: "Κόσμος"
-};
-
-function localizeCountry(c: string, lang: Lang): string {
-  return lang === "el" ? (COUNTRY_EL[c] ?? c) : c;
-}
 
 function todayStr(): string {
   const d = new Date();
