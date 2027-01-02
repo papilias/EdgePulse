@@ -68,16 +68,41 @@ export default async function handler(req: any, res: any) {
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey) {
     try {
+      const refInfo = m.referee && !m.referee.isEstimated
+        ? {
+            name: m.referee.name,
+            statsVerified: !m.referee.statsEstimated,
+            yellowPerGame: m.referee.yellowPerGame,
+            redPerGame: m.referee.redPerGame,
+            foulsPerGame: m.referee.foulsPerGame,
+            penaltiesPerGame: m.referee.penaltiesPerGame,
+            strictness: m.referee.strictness
+          }
+        : "Unassigned / TBA";
       const payloadObj = {
         match: `${m.home.name} vs ${m.away.name}`,
-        sport: m.sport, league: m.league, bestPick: p.bestPick,
+        sport: m.sport, league: m.league, country: m.country, tier: m.tier, status: m.status,
+        bestPick: p.bestPick,
         expectedHome: p.expectedHome, expectedAway: p.expectedAway,
-        homeLast5: m.home.form, awayLast5: m.away.form,
-        marketOdds: mo ?? null, injuries
+        homeLast5: m.home.last5?.map((g: any) => `${g.date} ${g.venue} ${g.opponent} ${g.score} (${g.result})`) ?? m.home.form,
+        awayLast5: m.away.last5?.map((g: any) => `${g.date} ${g.venue} ${g.opponent} ${g.score} (${g.result})`) ?? m.away.form,
+        homeDiscipline: { yellowAvg: m.home.yellowAvg, redAvg: m.home.redAvg, foulsAvg: m.home.foulsAvg },
+        awayDiscipline: { yellowAvg: m.away.yellowAvg, redAvg: m.away.redAvg, foulsAvg: m.away.foulsAvg },
+        referee: refInfo,
+        h2h: (m.h2h ?? []).slice(0, 4),
+        marketOdds: mo ?? null,
+        injuries
       };
       const prompt = isEl
-        ? `Είσαι αθλητικός αναλυτής στοιχήματος. ΜΗΝ αλλάξεις τα μαθηματικά. Βάσει ΜΟΝΟ των δεδομένων JSON, επέστρεψε αυστηρά έγκυρο JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary (2-3 προτάσεις στα ελληνικά), bullets (3-5 σύντομα bullets), risks (1-3 κίνδυνοι), verdict ('Παίζεται'|'Περίμενε ενδεκάδες'|'Skip').\n\n${JSON.stringify(payloadObj)}`
-        : `You are a sports betting analyst. Do NOT alter model math. Return strict JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary, bullets (3-5), risks (1-3), verdict ('Play'|'Wait for lineups'|'Skip').\n\n${JSON.stringify(payloadObj)}`;
+        ? `Είσαι κορυφαίος επαγγελματίας αναλυτής στοιχήματος του EdgePulse. ΜΗΝ αλλάξεις τα μαθηματικά και ΜΗΝ επινοήσεις στατιστικά που δεν υπάρχουν στο JSON. Εξέτασε αναλυτικά:
+1) Απουσίες/τραυματισμούς βασικών παικτών (injuries)
+2) Κρισιμότητα αγώνα / κατηγορία (tier, βαθμολογικό κίνητρο, κύπελλο/φιλικό)
+3) Αν πρόκειται για ντέρμπι/μεγάλη αντιπαλότητα (αυξημένα φάουλ, κάρτες, νευρικότητα, κίνδυνος κόκκινης)
+4) Προφίλ διαιτητή (αυστηρός/επιεικής, κάρτες/φάουλ/πέναλτι — ΜΟΝΟ αν statsVerified=true)
+5) Περίεργα συμβάντα στα τελευταία ματς (μεγάλες διακυμάνσεις σκορ, αστάθεια, σκληρό παιχνίδι, διακοπές αν υπάρχουν)
+6) Αξία αγοράς (+EV vs fair odd, steam moves)
+Επέστρεψε αυστηρά έγκυρο JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary (3-4 περιεκτικές προτάσεις στα ελληνικά), bullets (4-6 σύντομα bullets), risks (2-3 συγκεκριμένοι κίνδυνοι), verdict ('Παίζεται'|'Περίμενε ενδεκάδες'|'Skip').\n\n${JSON.stringify(payloadObj)}`
+        : `You are EdgePulse's sharp betting analyst. Do NOT alter model math or invent stats missing from JSON. Evaluate: (1) key injuries/absences, (2) match stakes/tier, (3) derby/rivalry intensity (cards/fouls/red risk), (4) referee strictness (only if statsVerified=true), (5) recent match anomalies/swings, (6) market odds value (+EV vs fair odd). Return strict JSON: tag ('High Value'|'Solid'|'Trap Game'|'Skip'), confidenceAdjust (-10..10), summary (3-4 sentences), bullets (4-6), risks (2-3), verdict ('Play'|'Wait for lineups'|'Skip').\n\n${JSON.stringify(payloadObj)}`;
 
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiKey)}`, {
         method: "POST",

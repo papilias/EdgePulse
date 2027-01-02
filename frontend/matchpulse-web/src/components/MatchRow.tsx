@@ -74,16 +74,29 @@ export function MatchRow({ item, lang, starred, onOpen, onToggleSlip }: Props) {
     totals: "ALERT OVER"
   };
 
+  // Detect upcoming fixtures whose kickoff time on today's date has already passed (delayed feed/postponed)
+  const isPastKickoff = (() => {
+    if (m.status !== "upcoming" || !/^\d{2}:\d{2}$/.test(m.time)) return false;
+    const now = new Date();
+    const todayAthens = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    if (m.date !== todayAthens) return false;
+    const [hh, mm] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit", hour12: false }).format(now).split(":").map(Number);
+    const [kh, km] = m.time.split(":").map(Number);
+    return (hh * 60 + mm) - (kh * 60 + km) >= 15;
+  })();
+
   return (
     <div className="match-row" onClick={() => onOpen(m.id, "predictions")}>
       <div className="match-time-col">
         <span className="match-clock">{m.time}</span>
-        <span className={`match-status-pill st-${m.status}`}>
+        <span className={`match-status-pill st-${isPastKickoff ? "upcoming" : m.status}`} style={isPastKickoff ? { color: "#fbbf24", borderColor: "rgba(251,191,36,0.4)" } : undefined}>
           {m.status === "live"
             ? (m.minute && m.minute !== "LIVE" ? `● LIVE ${m.minute}` : "● LIVE")
             : m.status === "finished"
               ? "FT"
-              : lang === "el" ? "ΠΡΟΣΕΧΩΣ" : "PRE"}
+              : isPastKickoff
+                ? (lang === "el" ? "ΑΝΑΜΟΝΗ FEED" : "AWAITING")
+                : (lang === "el" ? "ΠΡΟΣΕΧΩΣ" : "PRE")}
         </span>
       </div>
 

@@ -93,12 +93,13 @@ function inferTier(leagueName: string): string {
   if (n.includes("europa league")) return "UEL";
   if (n.includes("conference league")) return "UECL";
   if (n.includes("women") || n.includes("femin") || n.includes("femen")) return "Women";
-  if (n.includes("u19") || n.includes("u20") || n.includes("u21") || n.includes("u23") || n.includes("youth") || n.includes("reserve")) return "Youth";
+  if (/\b(u17|u18|u19|u20|u21|u22|u23|primavera|youth|reserve|reserves)\b/.test(n) || /\bii\b/.test(n)) return "Youth";
   if (n.includes("friendly") || n.includes("friendlies")) return "Friendly";
-  if (n.includes("cup") || n.includes("copa") || n.includes("taça") || n.includes("taca") || n.includes("coupe") || n.includes("pokal") || n.includes("coppa")) return "Cup";
-  if (n.includes("league four") || n.includes("div 4") || n.includes("division 4") || n.includes("4.")) return "Div 4";
-  if (n.includes("league one") || n.includes("div 3") || n.includes("division 3") || n.includes("serie c") || n.includes("3. liga")) return "Div 3";
-  if (n.includes("championship") || n.includes("division 2") || n.includes("div 2") || n.includes("divisie") || n.includes("serie b") || n.includes("la liga 2") || n.includes("segunda") || n.includes("ligue 2") || n.includes("2. bundesliga") || n.includes("super league 2") || n.includes("first division") || n.includes("eerste")) return "Div 2";
+  if (/\b(cup|copa|taça|taca|coupe|pokal|coppa|trophy|shield)\b/.test(n)) return "Cup";
+  if (/\b(non league|highland|lowland|regional|isthmian|southern|northern|national league|oberliga|amateur)\b/.test(n)) return "Non-League";
+  if (/\b(league four|div 4|division 4|4\.|league two)\b/.test(n)) return "Div 4";
+  if (/\b(league one|div 3|division 3|3\.|serie c|3\. liga|tercera)\b/.test(n)) return "Div 3";
+  if (/\b(championship|division 2|div 2|2\. division|2\. bundesliga|2\. liga|botola 2|liga 2|ligue 2|serie b|la liga 2|segunda|divisie|eerste|super league 2|first division|challenger|pro league b)\b/.test(n)) return "Div 2";
   return "Div 1";
 }
 

@@ -12,6 +12,23 @@ const ProfitSimulator = lazy(() => import("./components/ProfitSimulator").then((
 const SettingsModal = lazy(() => import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal })));
 const SlipDrawer = lazy(() => import("./components/SlipDrawer").then((m) => ({ default: m.SlipDrawer })));
 
+const COUNTRY_EL: Record<string, string> = {
+  England: "Αγγλία", Scotland: "Σκωτία", Wales: "Ουαλία", "Northern Ireland": "Βόρεια Ιρλανδία",
+  Ireland: "Ιρλανδία", Spain: "Ισπανία", Italy: "Ιταλία", Germany: "Γερμανία", France: "Γαλλία",
+  Greece: "Ελλάδα", Cyprus: "Κύπρος", Portugal: "Πορτογαλία", Netherlands: "Ολλανδία",
+  Belgium: "Βέλγιο", Turkey: "Τουρκία", Switzerland: "Ελβετία", Austria: "Αυστρία",
+  Poland: "Πολωνία", Denmark: "Δανία", Sweden: "Σουηδία", Norway: "Νορβηγία",
+  Croatia: "Κροατία", Serbia: "Σερβία", Romania: "Ρουμανία", Bulgaria: "Βουλγαρία",
+  Brazil: "Βραζιλία", Argentina: "Αργεντινή", Mexico: "Μεξικό", USA: "ΗΠΑ",
+  Australia: "Αυστραλία", Japan: "Ιαπωνία", Israel: "Ισραήλ", Morocco: "Μαρόκο",
+  Egypt: "Αίγυπτος", Tunisia: "Τυνησία", Algeria: "Αλγερία", Gabon: "Γκαμπόν",
+  Iraq: "Ιράκ", "Saudi Arabia": "Σαουδική Αραβία", Europe: "Ευρώπη", World: "Κόσμος"
+};
+
+function localizeCountry(c: string, lang: Lang): string {
+  return lang === "el" ? (COUNTRY_EL[c] ?? c) : c;
+}
+
 function todayStr(): string {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -429,7 +446,7 @@ export default function App() {
             <label>{t(lang, "filterCountry")}</label>
             <select value={country} onChange={(e) => setCountry(e.target.value)}>
               <option value="all">{t(lang, "allCountries")}</option>
-              {countries.map((c) => <option key={c} value={c}>{c}</option>)}
+              {countries.map((c) => <option key={c} value={c}>{localizeCountry(c, lang)}</option>)}
             </select>
           </div>
           <div className="filter-group">
@@ -616,7 +633,7 @@ export default function App() {
                     <span className={`sport-chip chip-${m.sport}`}>{m.sport}</span>
                     <span className="league-flag"><CountryFlag country={m.country} fallback={m.flag} /></span>
                     <span className="league-name">{m.league}</span>
-                    <span className="league-country">• {m.country}</span>
+                    <span className="league-country">• {localizeCountry(m.country, lang)}</span>
                     <span className="league-tier">{m.tier}</span>
                   </div>
                   <div className="league-meta">
