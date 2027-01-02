@@ -21,14 +21,19 @@ export default async function handler(req: any, res: any) {
   const refresh = String(req.query?.refresh ?? "false") === "true";
 
   const sql = getSql();
-  if (sql && !refresh) {
+  const cronSecret = process.env.CRON_SECRET;
+  const isCronAuth = Boolean(cronSecret && String(req.headers?.authorization ?? "") === `Bearer ${cronSecret}`);
+  if (sql) {
     try {
       await ensureTables();
-      await sql`CREATE TABLE IF NOT EXISTS ai_analyses ("MatchId" varchar(96) NOT NULL, "Lang" varchar(8) NOT NULL, "Mode" varchar(16) NOT NULL, "PayloadJson" text NOT NULL, "UpdatedAt" timestamptz NOT NULL, PRIMARY KEY ("MatchId", "Lang"))`;
       const cached = await sql`SELECT "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${matchId} AND "Lang" = ${lang} LIMIT 1`;
-      if (cached.length > 0 && Date.now() - new Date(cached[0].UpdatedAt).getTime() < 4 * 3600_000) {
-        const dto = JSON.parse(String(cached[0].PayloadJson));
-        return res.status(200).json({ ...dto, cached: true });
+      if (cached.length > 0) {
+        const ageMs = Date.now() - new Date(cached[0].UpdatedAt).getTime();
+        const allowRefresh = refresh && (isCronAuth || ageMs > 5 * 60_000);
+        if (!allowRefresh && ageMs < 4 * 3600_000) {
+          const dto = JSON.parse(String(cached[0].PayloadJson));
+          return res.status(200).json({ ...dto, cached: true });
+        }
       }
     } catch { /* ignore */ }
   }

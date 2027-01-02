@@ -87,6 +87,9 @@ export async function ensureLearningTables() {
       "RoiPct" double precision NOT NULL DEFAULT 0,
       "UpdatedAt" timestamptz NOT NULL DEFAULT now()
     )`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_match_history_sport_date ON match_history ("Sport", "Date")`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_bet_tracker_status_match ON bet_tracker ("Status", "MatchId")`;
+  await sql`CREATE INDEX IF NOT EXISTS idx_alerts_log_status_match ON alerts_log ("Status", "MatchId")`;
 }
 
 function gradePick(pick: string, matchup: string, hg: number, ag: number): boolean | null {
@@ -111,6 +114,10 @@ export async function runLearningPipeline() {
   if (!sql) return { archived: 0, elos: 0, baselines: 0, settled: 0 };
   await ensureLearningTables();
 
+  // Clean previously archived placeholder leagues & untrimmed duplicates
+  await sql`DELETE FROM match_history WHERE "League" IN ('GROUP-STAGE', 'REGULAR-SEASON') AND "HomeScore" = 0 AND "AwayScore" = 0`;
+  await sql`DELETE FROM league_baselines WHERE "League" IN ('GROUP-STAGE', 'REGULAR-SEASON') AND "AvgTotal" = 0`;
+
   // 1. Archive compact final scores from daily_slates into match_history
   const slates = await sql`SELECT "PayloadJson" FROM daily_slates ORDER BY "UpdatedAt" DESC LIMIT 45`;
   let archived = 0;
@@ -120,26 +127,35 @@ export async function runLearningPipeline() {
     for (const it of slate?.items ?? []) {
       const m = it?.match;
       if (!m || m.status !== "finished" || !m.score) continue;
-      const hg = Number(m.score.home ?? 0), ag = Number(m.score.away ?? 0);
-      const refName = m.referee?.isEstimated ? null : String(m.referee?.name ?? "").slice(0, 128) || null;
+      if (m.score.home === null || m.score.home === undefined || m.score.away === null || m.score.away === undefined) continue;
+      const hg = Number(m.score.home), ag = Number(m.score.away);
+      const league = String(m.league ?? "").trim();
+      if (!league || ((league === "GROUP-STAGE" || league === "REGULAR-SEASON") && hg === 0 && ag === 0)) continue;
+      const homeTeam = String(m.home?.name ?? "Home").trim();
+      const awayTeam = String(m.away?.name ?? "Away").trim();
+      const refName = m.referee?.isEstimated ? null : String(m.referee?.name ?? "").trim().slice(0, 128) || null;
       await sql`INSERT INTO match_history ("MatchId","Sport","League","Date","HomeTeam","AwayTeam","HomeScore","AwayScore","RefereeName")
-        VALUES (${String(m.id)}, ${String(m.sport)}, ${String(m.league)}, ${String(m.date)}, ${String(m.home?.name ?? "Home")}, ${String(m.away?.name ?? "Away")}, ${hg}, ${ag}, ${refName})
+        VALUES (${String(m.id)}, ${String(m.sport)}, ${league}, ${String(m.date)}, ${homeTeam}, ${awayTeam}, ${hg}, ${ag}, ${refName})
         ON CONFLICT ("MatchId") DO NOTHING`;
       archived++;
     }
   }
 
-  // 2. Recompute real Elo ratings from match_history chronologically
+  // 2. Recompute real Elo ratings from match_history chronologically (and cache scores in memory to avoid N+1 queries)
   const games = await sql`SELECT "MatchId","Sport","League","Date","HomeTeam","AwayTeam","HomeScore","AwayScore" FROM match_history ORDER BY "Date" ASC, "MatchId" ASC`;
+  const scoreById = new Map<string, { hg: number; ag: number }>();
   const eloMap = new Map<string, { sport: string; team: string; elo: number; games: number }>();
   const lgMap = new Map<string, { sport: string; league: string; games: number; totalSum: number; o25: number; btts: number }>();
 
   for (const g of games) {
     const sport = String(g.Sport);
     const hg = Number(g.HomeScore), ag = Number(g.AwayScore);
-    const hKey = `${sport}|${g.HomeTeam}`, aKey = `${sport}|${g.AwayTeam}`;
-    const h = eloMap.get(hKey) ?? { sport, team: String(g.HomeTeam), elo: 1500, games: 0 };
-    const a = eloMap.get(aKey) ?? { sport, team: String(g.AwayTeam), elo: 1500, games: 0 };
+    scoreById.set(String(g.MatchId), { hg, ag });
+    const homeTeam = String(g.HomeTeam).trim();
+    const awayTeam = String(g.AwayTeam).trim();
+    const hKey = `${sport}|${homeTeam}`, aKey = `${sport}|${awayTeam}`;
+    const h = eloMap.get(hKey) ?? { sport, team: homeTeam, elo: 1500, games: 0 };
+    const a = eloMap.get(aKey) ?? { sport, team: awayTeam, elo: 1500, games: 0 };
     const k = sport === "football" ? 24 : 18;
     const expectedH = 1 / (1 + Math.pow(10, (a.elo - (h.elo + 55)) / 400));
     const scoreH = hg > ag ? 1 : hg === ag ? 0.5 : 0;
@@ -148,12 +164,15 @@ export async function runLearningPipeline() {
     h.games++; a.games++;
     eloMap.set(hKey, h); eloMap.set(aKey, a);
 
-    const lKey = `${sport}|${g.League}`;
-    const lb = lgMap.get(lKey) ?? { sport, league: String(g.League), games: 0, totalSum: 0, o25: 0, btts: 0 };
+    const league = String(g.League).trim();
+    const lKey = `${sport}|${league}`;
+    const lb = lgMap.get(lKey) ?? { sport, league, games: 0, totalSum: 0, o25: 0, btts: 0 };
     lb.games++;
     lb.totalSum += hg + ag;
-    if (hg + ag >= 3) lb.o25++;
-    if (hg > 0 && ag > 0) lb.btts++;
+    if (sport === "football") {
+      if (hg + ag >= 3) lb.o25++;
+      if (hg > 0 && ag > 0) lb.btts++;
+    }
     lgMap.set(lKey, lb);
   }
 
@@ -168,14 +187,13 @@ export async function runLearningPipeline() {
       ON CONFLICT ("Key") DO UPDATE SET "Games" = EXCLUDED."Games", "AvgTotal" = EXCLUDED."AvgTotal", "Over25Pct" = EXCLUDED."Over25Pct", "BttsPct" = EXCLUDED."BttsPct", "UpdatedAt" = now()`;
   }
 
-  // 3. Auto-settle open bets in bet_tracker using match_history
+  // 3. Auto-settle open bets in bet_tracker using in-memory match_history map (zero N+1)
   const openBets = await sql`SELECT "Id","MatchId","Matchup","Pick","Odd","Stake" FROM bet_tracker WHERE "Status" = 'open'`;
   let settled = 0;
   for (const b of openBets) {
-    const mh = await sql`SELECT "HomeScore","AwayScore" FROM match_history WHERE "MatchId" = ${String(b.MatchId)} LIMIT 1`;
-    if (mh.length === 0) continue;
-    const hg = Number(mh[0].HomeScore), ag = Number(mh[0].AwayScore);
-    const won = gradePick(String(b.Pick), String(b.Matchup), hg, ag);
+    const sc = scoreById.get(String(b.MatchId));
+    if (!sc) continue;
+    const won = gradePick(String(b.Pick), String(b.Matchup), sc.hg, sc.ag);
     if (won === null) continue;
     const odd = Number(b.Odd), stake = Number(b.Stake);
     const profit = won ? Math.round((stake * (odd - 1)) * 100) / 100 : -Math.round(stake * 100) / 100;
@@ -215,16 +233,16 @@ export async function runLearningPipeline() {
 
   const openAlerts = await sql`SELECT "Id","MatchId","Matchup","Pick","Odd" FROM alerts_log WHERE "Status" = 'open'`;
   for (const a of openAlerts) {
-    const mh = await sql`SELECT "HomeScore","AwayScore" FROM match_history WHERE "MatchId" = ${String(a.MatchId)} LIMIT 1`;
-    if (mh.length === 0) continue;
-    const won = gradePick(String(a.Pick), String(a.Matchup), Number(mh[0].HomeScore), Number(mh[0].AwayScore));
+    const sc = scoreById.get(String(a.MatchId));
+    if (!sc) continue;
+    const won = gradePick(String(a.Pick), String(a.Matchup), sc.hg, sc.ag);
     if (won === null) continue;
     const odd = Number(a.Odd) > 1.01 ? Number(a.Odd) : 1.5;
     const profit = won ? Math.round((odd - 1) * 100) / 100 : -1;
     await sql`UPDATE alerts_log SET "Status" = ${won ? "won" : "lost"}, "Profit" = ${profit}, "SettledAt" = now() WHERE "Id" = ${Number(a.Id)}`;
   }
 
-  // 5. Upsert today's daily_metrics snapshot for Equity Curve
+  // 5. Upsert today's daily_metrics snapshot for Equity Curve (including real AvgClvPct from odds_snapshots)
   const todayAthens = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Athens", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const betRows = await sql`SELECT "Stake","Profit","Status" FROM bet_tracker WHERE "Status" IN ('won','lost')`;
   let staked = 0, betProfit = 0;
@@ -233,9 +251,26 @@ export async function runLearningPipeline() {
   const aWon = alertRows.filter((x: any) => x.Status === "won").length;
   const hitPct = alertRows.length > 0 ? Math.round((aWon / alertRows.length) * 1000) / 10 : 0;
   const roiPct = staked > 0 ? Math.round((betProfit / staked) * 1000) / 10 : 0;
+  let avgClvPct = 0;
+  try {
+    const clvRows = await sql`
+      WITH bounds AS (
+        SELECT "MatchId",
+               (array_agg("HomeOdd" ORDER BY "CapturedAt" ASC))[1] AS open_h,
+               (array_agg("HomeOdd" ORDER BY "CapturedAt" DESC))[1] AS close_h
+        FROM odds_snapshots
+        WHERE "HomeOdd" IS NOT NULL AND "HomeOdd" > 1.01
+        GROUP BY "MatchId"
+        HAVING count(*) >= 2
+      )
+      SELECT AVG(((open_h - close_h) / close_h) * 100.0) AS avg_clv FROM bounds WHERE open_h > 1.01 AND close_h > 1.01`;
+    if (clvRows.length > 0 && clvRows[0].avg_clv !== null) {
+      avgClvPct = Math.round(Number(clvRows[0].avg_clv) * 100) / 100;
+    }
+  } catch { /* ignore */ }
   await sql`INSERT INTO daily_metrics ("Date","MatchesCount","HitRatePct","AvgClvPct","BetProfit","RoiPct","UpdatedAt")
-    VALUES (${todayAthens}, ${games.length}, ${hitPct}, 0, ${Math.round(betProfit * 100) / 100}, ${roiPct}, now())
-    ON CONFLICT ("Date") DO UPDATE SET "MatchesCount" = EXCLUDED."MatchesCount", "HitRatePct" = EXCLUDED."HitRatePct", "BetProfit" = EXCLUDED."BetProfit", "RoiPct" = EXCLUDED."RoiPct", "UpdatedAt" = now()`;
+    VALUES (${todayAthens}, ${games.length}, ${hitPct}, ${avgClvPct}, ${Math.round(betProfit * 100) / 100}, ${roiPct}, now())
+    ON CONFLICT ("Date") DO UPDATE SET "MatchesCount" = EXCLUDED."MatchesCount", "HitRatePct" = EXCLUDED."HitRatePct", "AvgClvPct" = EXCLUDED."AvgClvPct", "BetProfit" = EXCLUDED."BetProfit", "RoiPct" = EXCLUDED."RoiPct", "UpdatedAt" = now()`;
 
   return { archived, elos: eloMap.size, baselines: lgMap.size, settled, alertsLogged };
 }
@@ -277,8 +312,8 @@ export async function runWeeklyCalibration() {
     const bttsErr = s.actBtts / s.n - s.predBtts / s.n;
     const hErr = s.actH / s.n - s.predH / s.n;
     const homeAdv = Math.max(1.04, Math.min(1.2, Math.round((1.12 + hErr * 0.25) * 1000) / 1000));
-    const o25Bias = Math.max(-0.08, Math.min(0.08, Math.round((o25Err * 0.35) * 1000) / 1000));
-    const bttsBias = Math.max(-0.08, Math.min(0.08, Math.round((bttsErr * 0.35) * 1000) / 1000));
+    const o25Bias = sport === "football" ? Math.max(-0.08, Math.min(0.08, Math.round((o25Err * 0.35) * 1000) / 1000)) : 0;
+    const bttsBias = sport === "football" ? Math.max(-0.08, Math.min(0.08, Math.round((bttsErr * 0.35) * 1000) / 1000)) : 0;
 
     await sql`INSERT INTO model_weights ("Sport","HomeAdv","FormWeight","O25Bias","BttsBias","SampleSize","UpdatedAt")
       VALUES (${sport}, ${homeAdv}, 65, ${o25Bias}, ${bttsBias}, ${s.n}, now())

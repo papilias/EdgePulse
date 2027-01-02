@@ -644,6 +644,37 @@ export default function App() {
         )}
       </main>
 
+      <footer
+        style={{
+          marginTop: 28,
+          padding: "18px 20px",
+          borderTop: "1px solid var(--border)",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 10,
+          fontSize: 12,
+          color: "var(--text-muted)"
+        }}
+      >
+        <span>
+          © {new Date().getFullYear()} <strong style={{ color: "var(--text-secondary)" }}>EdgePulse</strong>.{" "}
+          {lang === "el" ? "Με επιφύλαξη παντός δικαιώματος." : "All rights reserved."}
+        </span>
+        <span>
+          {lang === "el" ? "Δημιουργία:" : "Built by"}{" "}
+          <a
+            href="https://ipapadodimas.eu"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "var(--primary-glow)", textDecoration: "none", fontWeight: 600 }}
+          >
+            ipapadodimas.eu
+          </a>
+        </span>
+      </footer>
+
       {activeItem && (
         <MatchDetailDrawer
           item={activeItem}

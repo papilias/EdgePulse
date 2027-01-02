@@ -41,6 +41,16 @@ export async function ensureTables() {
       "PayloadJson" text NOT NULL,
       "UpdatedAt" timestamptz NOT NULL DEFAULT now()
     )`;
+    await sql`CREATE TABLE IF NOT EXISTS ai_analyses (
+      "MatchId" varchar(96) NOT NULL,
+      "Lang" varchar(8) NOT NULL,
+      "Mode" varchar(16) NOT NULL,
+      "PayloadJson" text NOT NULL,
+      "UpdatedAt" timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY ("MatchId", "Lang")
+    )`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_odds_snapshots_match_cap ON odds_snapshots ("MatchId", "CapturedAt")`;
+    await sql`CREATE INDEX IF NOT EXISTS idx_daily_slates_date_upd ON daily_slates ("Date", "UpdatedAt" DESC)`;
   } catch (err) {
     console.error("Neon ensureTables error:", err);
   }
