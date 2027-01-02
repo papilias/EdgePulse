@@ -103,36 +103,54 @@ export function MatchDetailDrawer({ item, initialTab, lang, starred, onClose, on
     topScores: { score: string; pct: number }[];
   } | null>(null);
 
-  function samplePoisson(lambda: number): number {
+  function makeSeededRng(seedStr: string): () => number {
+    let h = 2166136261;
+    for (let i = 0; i < seedStr.length; i++) {
+      h ^= seedStr.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    let a = h >>> 0;
+    return () => {
+      a |= 0;
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function samplePoisson(lambda: number, rand: () => number): number {
     const L = Math.exp(-Math.max(0.05, lambda));
     let k = 0;
     let p = 1;
     do {
       k++;
-      p *= Math.random();
+      p *= rand();
     } while (p > L && k < 15);
     return k - 1;
   }
 
-  function sampleNormal(mean: number, std: number): number {
-    const u1 = Math.max(1e-7, Math.random());
-    const u2 = Math.random();
+  function sampleNormal(mean: number, std: number, rand: () => number): number {
+    const u1 = Math.max(1e-7, rand());
+    const u2 = rand();
     const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
     return mean + z * std;
   }
 
   function runMonteCarlo() {
     const runs = 10000;
+    // Deterministic seeded PRNG (zero Math.random) — reproducible for the exact match & slider settings
+    const rand = makeSeededRng(`${m.id}|${pred.expectedHome}|${pred.expectedAway}`);
     let hw = 0, dr = 0, aw = 0, o25 = 0, btts = 0, hSum = 0, aSum = 0;
     const scoreMap = new Map<string, number>();
 
     for (let i = 0; i < runs; i++) {
       const hs = isFb
-        ? samplePoisson(pred.expectedHome)
-        : Math.max(40, Math.round(sampleNormal(pred.expectedHome, m.sport === "nba" ? 11 : 8.5)));
+        ? samplePoisson(pred.expectedHome, rand)
+        : Math.max(40, Math.round(sampleNormal(pred.expectedHome, m.sport === "nba" ? 11 : 8.5, rand)));
       const as = isFb
-        ? samplePoisson(pred.expectedAway)
-        : Math.max(40, Math.round(sampleNormal(pred.expectedAway, m.sport === "nba" ? 11 : 8.5)));
+        ? samplePoisson(pred.expectedAway, rand)
+        : Math.max(40, Math.round(sampleNormal(pred.expectedAway, m.sport === "nba" ? 11 : 8.5, rand)));
       hSum += hs;
       aSum += as;
       if (hs > as) hw++;

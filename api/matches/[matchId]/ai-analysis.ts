@@ -64,6 +64,31 @@ export default async function handler(req: any, res: any) {
   }
 
   const m = item.match, p = item.prediction, mo = item.marketOdds;
+  let homeElo: number | null = null;
+  let awayElo: number | null = null;
+  let leagueBaseline: any = null;
+  if (sql) {
+    try {
+      const hKey = `${m.sport}|${String(m.home.name).trim()}`;
+      const aKey = `${m.sport}|${String(m.away.name).trim()}`;
+      const lKey = `${m.sport}|${String(m.league).trim()}`;
+      const [eRows, bRows] = await Promise.all([
+        sql`SELECT "Key","Elo" FROM team_elo WHERE "Key" IN (${hKey}, ${aKey})`,
+        sql`SELECT "AvgTotal","Over25Pct","BttsPct","Games" FROM league_baselines WHERE "Key" = ${lKey} LIMIT 1`
+      ]);
+      for (const er of eRows) {
+        if (String(er.Key) === hKey) homeElo = Number(er.Elo);
+        if (String(er.Key) === aKey) awayElo = Number(er.Elo);
+      }
+      if (bRows.length > 0) {
+        leagueBaseline = {
+          games: Number(bRows[0].Games),
+          avgTotal: Number(bRows[0].AvgTotal),
+          ...(m.sport === "football" ? { over25Pct: Number(bRows[0].Over25Pct), bttsPct: Number(bRows[0].BttsPct) } : {})
+        };
+      }
+    } catch { /* ignore */ }
+  }
   let result: any = null;
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey) {
@@ -84,6 +109,8 @@ export default async function handler(req: any, res: any) {
         sport: m.sport, league: m.league, country: m.country, tier: m.tier, status: m.status,
         bestPick: p.bestPick,
         expectedHome: p.expectedHome, expectedAway: p.expectedAway,
+        elo: homeElo !== null && awayElo !== null ? { home: homeElo, away: awayElo, diff: Math.round((homeElo - awayElo) * 10) / 10 } : null,
+        leagueBaseline,
         homeLast5: m.home.last5?.map((g: any) => `${g.date} ${g.venue} ${g.opponent} ${g.score} (${g.result})`) ?? m.home.form,
         awayLast5: m.away.last5?.map((g: any) => `${g.date} ${g.venue} ${g.opponent} ${g.score} (${g.result})`) ?? m.away.form,
         homeDiscipline: { yellowAvg: m.home.yellowAvg, redAvg: m.home.redAvg, foulsAvg: m.home.foulsAvg },

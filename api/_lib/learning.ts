@@ -147,9 +147,13 @@ export async function runLearningPipeline() {
   if (!sql) return { archived: 0, elos: 0, baselines: 0, settled: 0 };
   await ensureLearningTables();
 
-  // Clean previously archived placeholder leagues & untrimmed duplicates
+  // Automated DB self-healing & hygiene (keeps Neon clean, fast, and free of legacy bad rows)
   await sql`DELETE FROM match_history WHERE "League" IN ('GROUP-STAGE', 'REGULAR-SEASON') AND "HomeScore" = 0 AND "AwayScore" = 0`;
   await sql`DELETE FROM league_baselines WHERE "League" IN ('GROUP-STAGE', 'REGULAR-SEASON') AND "AvgTotal" = 0`;
+  await sql`DELETE FROM team_elo WHERE "TeamName" <> btrim("TeamName")`;
+  await sql`UPDATE model_weights SET "O25Bias" = 0, "BttsBias" = 0 WHERE "Sport" <> 'football' AND ("O25Bias" <> 0 OR "BttsBias" <> 0)`;
+  await sql`DELETE FROM odds_snapshots WHERE "CapturedAt" IS NULL`;
+  await sql`DELETE FROM ai_learning_log WHERE "Id" NOT IN (SELECT "Id" FROM ai_learning_log ORDER BY "CreatedAt" DESC LIMIT 100)`;
 
   // 1. Archive compact final scores from daily_slates into match_history
   const slates = await sql`SELECT "PayloadJson" FROM daily_slates ORDER BY "UpdatedAt" DESC LIMIT 45`;
