@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
 import { fetchDailyBriefing, fetchSlate } from "./api";
 import { CountryFlag } from "./components/CountryFlag";
 import { FunBetsView } from "./components/FunBetsView";
-import { MatchDetailDrawer } from "./components/MatchDetailDrawer";
 import { MatchRow } from "./components/MatchRow";
-import { ProfitSimulator } from "./components/ProfitSimulator";
-import { SettingsModal } from "./components/SettingsModal";
-import { SlipDrawer } from "./components/SlipDrawer";
 import { TrendsView } from "./components/TrendsView";
 import { t } from "./i18n";
 import type { Lang, MatchWithPredictionDto, ProviderDiagnosticDto, ProviderSettings, SlipItem, TabId } from "./types";
+
+const MatchDetailDrawer = lazy(() => import("./components/MatchDetailDrawer").then((m) => ({ default: m.MatchDetailDrawer })));
+const ProfitSimulator = lazy(() => import("./components/ProfitSimulator").then((m) => ({ default: m.ProfitSimulator })));
+const SettingsModal = lazy(() => import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal })));
+const SlipDrawer = lazy(() => import("./components/SlipDrawer").then((m) => ({ default: m.SlipDrawer })));
 
 function todayStr(): string {
   const d = new Date();
@@ -516,7 +517,9 @@ export default function App() {
             <div className="skeleton-card" />
           </div>
         ) : tab === "simulator" ? (
-          <ProfitSimulator lang={lang} />
+          <Suspense fallback={<div className="skeleton-card" />}>
+            <ProfitSimulator lang={lang} />
+          </Suspense>
         ) : tab === "trends" ? (
           <TrendsView items={items} lang={lang} onOpen={(id) => { setActiveId(id); setDrawerTab("stats"); }} />
         ) : tab === "fun" ? (
@@ -676,38 +679,44 @@ export default function App() {
       </footer>
 
       {activeItem && (
-        <MatchDetailDrawer
-          item={activeItem}
-          initialTab={drawerTab}
-          lang={lang}
-          starred={slip.some((s) => s.id === activeItem.match.id)}
-          onClose={() => setActiveId(null)}
-          onToggleSlip={toggleSlip}
-        />
+        <Suspense fallback={null}>
+          <MatchDetailDrawer
+            item={activeItem}
+            initialTab={drawerTab}
+            lang={lang}
+            starred={slip.some((s) => s.id === activeItem.match.id)}
+            onClose={() => setActiveId(null)}
+            onToggleSlip={toggleSlip}
+          />
+        </Suspense>
       )}
 
       {slipOpen && (
-        <SlipDrawer
-          items={slip}
-          lang={lang}
-          onRemove={(id) => setSlip((prev) => prev.filter((s) => s.id !== id))}
-          onClear={() => setSlip([])}
-          onClose={() => setSlipOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <SlipDrawer
+            items={slip}
+            lang={lang}
+            onRemove={(id) => setSlip((prev) => prev.filter((s) => s.id !== id))}
+            onClear={() => setSlip([])}
+            onClose={() => setSlipOpen(false)}
+          />
+        </Suspense>
       )}
 
       {settingsOpen && (
-        <SettingsModal
-          settings={settings}
-          diagnostics={diagnostics}
-          lang={lang}
-          onSaveAndSync={(next) => {
-            setSettings(next);
-            setSettingsOpen(false);
-            void loadData(date, true, lang, next);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <SettingsModal
+            settings={settings}
+            diagnostics={diagnostics}
+            lang={lang}
+            onSaveAndSync={(next) => {
+              setSettings(next);
+              setSettingsOpen(false);
+              void loadData(date, true, lang, next);
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

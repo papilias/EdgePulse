@@ -8,8 +8,69 @@ export default async function handler(req: any, res: any) {
   const dateStr = String(req.query?.date ?? "");
   const cacheId = `__briefing_${dateStr || "latest"}`;
   const sql = getSql();
+  const task = String(req.query?.task ?? "").toLowerCase();
   const cronSecret = process.env.CRON_SECRET;
   const isCronAuth = Boolean(cronSecret && String(req.headers?.authorization ?? "") === `Bearer ${cronSecret}`);
+
+  // Task: Post-mortem review of recent lost high-confidence alerts via Gemini Flash (keeps Hobby 12-fn limit)
+  if (task === "postmortem") {
+    if (!sql) return res.status(200).json({ mode: "rules", headline: isEl ? "Χωρίς δεδομένα DB" : "No DB data", bullets: [], updatedAt: new Date().toISOString() });
+    await ensureTables();
+    const pmKey = "__postmortem_latest";
+    if (!refresh) {
+      const cached = await sql`SELECT "PayloadJson", "UpdatedAt" FROM ai_analyses WHERE "MatchId" = ${pmKey} AND "Lang" = ${lang} LIMIT 1`;
+      if (cached.length > 0 && Date.now() - new Date(cached[0].UpdatedAt).getTime() < 6 * 3600_000) {
+        res.setHeader?.("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
+        return res.status(200).json({ ...JSON.parse(String(cached[0].PayloadJson)), cached: true });
+      }
+    }
+    const lost = await sql`SELECT "Matchup","League","AlertType","Pick","Odd","Confidence" FROM alerts_log WHERE "Status" = 'lost' ORDER BY "SettledAt" DESC NULLS LAST LIMIT 15`;
+    if (lost.length === 0) {
+      return res.status(200).json({
+        mode: "rules",
+        headline: isEl ? "Δεν υπάρχουν ακόμα χαμένα alerts για ανάλυση" : "No settled lost alerts yet",
+        bullets: [],
+        updatedAt: new Date().toISOString()
+      });
+    }
+    let pmResult: any = null;
+    const geminiKey = process.env.GEMINI_API_KEY;
+    if (geminiKey) {
+      try {
+        const prompt = isEl
+          ? `Είσαι quant αναλυτής του EdgePulse. Εξέτασε τα παρακάτω πρόσφατα χαμένα alerts και επέστρεψε αυστηρά JSON: {"headline":"1 πρόταση διάγνωσης","bullets":["3 σύντομα μαθήματα/βελτιώσεις μοντέλου"]}.\n\n${JSON.stringify(lost)}`
+          : `You are EdgePulse's quant analyst. Review these recent lost alerts and return strict JSON: {"headline":"1 sentence diagnosis","bullets":["3 concise lessons/adjustments"]}.\n\n${JSON.stringify(lost)}`;
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.25 } }),
+          signal: AbortSignal.timeout(12000)
+        });
+        if (r.ok) {
+          const doc = await r.json();
+          const text = doc?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (text) {
+            const parsed = JSON.parse(text);
+            pmResult = { mode: "gemini", headline: String(parsed.headline ?? ""), bullets: Array.isArray(parsed.bullets) ? parsed.bullets : [], updatedAt: new Date().toISOString() };
+          }
+        }
+      } catch { /* fallback */ }
+    }
+    if (!pmResult) {
+      pmResult = {
+        mode: "rules",
+        headline: isEl ? `Ανασκόπηση ${lost.length} πρόσφατων χαμένων alerts` : `Review of ${lost.length} recent lost alerts`,
+        bullets: lost.slice(0, 3).map((x: any) => `${x.Matchup} (${x.League}): ${x.Pick} @${Number(x.Odd).toFixed(2)} (${x.Confidence}%)`),
+        updatedAt: new Date().toISOString()
+      };
+    }
+    try {
+      await sql`INSERT INTO ai_analyses ("MatchId","Lang","Mode","PayloadJson","UpdatedAt")
+        VALUES (${pmKey}, ${lang}, ${pmResult.mode}, ${JSON.stringify(pmResult)}, now())
+        ON CONFLICT ("MatchId","Lang") DO UPDATE SET "Mode" = EXCLUDED."Mode", "PayloadJson" = EXCLUDED."PayloadJson", "UpdatedAt" = now()`;
+    } catch { /* ignore */ }
+    return res.status(200).json(pmResult);
+  }
 
   if (sql) {
     try {

@@ -593,20 +593,37 @@ export async function GET(request: Request) {
 
   if (sql) {
     try {
-      for (const it of items) {
-        if (!it.marketOdds) continue;
-        const op = await sql`SELECT "HomeOdd", "AwayOdd" FROM odds_snapshots WHERE "MatchId" = ${it.match.id} ORDER BY "CapturedAt" ASC LIMIT 1`;
-        await sql`INSERT INTO odds_snapshots ("MatchId", "Sport", "HomeTeam", "AwayTeam", "HomeOdd", "DrawOdd", "AwayOdd", "TotalLine", "OverOdd", "UnderOdd", "BookmakerCount", "CapturedAt")
-          VALUES (${it.match.id}, ${it.match.sport}, ${it.match.home.name}, ${it.match.away.name}, ${it.marketOdds.homeOdd ?? null}, ${it.marketOdds.drawOdd ?? null}, ${it.marketOdds.awayOdd ?? null}, ${it.marketOdds.totalLine ?? null}, ${it.marketOdds.overOdd ?? null}, ${it.marketOdds.underOdd ?? null}, ${it.marketOdds.bookmakerCount}, now())`;
-        if (op.length > 0) {
-          const oh = Number(op[0].HomeOdd), oa = Number(op[0].AwayOdd);
-          it.marketOdds = {
-            ...it.marketOdds,
-            openingHomeOdd: oh || undefined,
-            openingAwayOdd: oa || undefined,
-            homeDropPct: oh > 1.01 && it.marketOdds.homeOdd ? Math.round(((oh - it.marketOdds.homeOdd) / oh) * 1000) / 10 : undefined,
-            awayDropPct: oa > 1.01 && it.marketOdds.awayOdd ? Math.round(((oa - it.marketOdds.awayOdd) / oa) * 1000) / 10 : undefined
-          };
+      const withOdds = items.filter((it) => Boolean(it.marketOdds));
+      if (withOdds.length > 0) {
+        const matchIds = withOdds.map((it) => it.match.id);
+        const openingRows = await sql`
+          SELECT DISTINCT ON ("MatchId") "MatchId", "HomeOdd", "AwayOdd"
+          FROM odds_snapshots
+          WHERE "MatchId" = ANY(${matchIds})
+          ORDER BY "MatchId", "CapturedAt" ASC`;
+        const openMap = new Map<string, { oh: number; oa: number }>();
+        for (const r of openingRows) {
+          openMap.set(String(r.MatchId), { oh: Number(r.HomeOdd ?? 0), oa: Number(r.AwayOdd ?? 0) });
+        }
+
+        await Promise.all(
+          withOdds.map((it) =>
+            sql`INSERT INTO odds_snapshots ("MatchId", "Sport", "HomeTeam", "AwayTeam", "HomeOdd", "DrawOdd", "AwayOdd", "TotalLine", "OverOdd", "UnderOdd", "BookmakerCount", "CapturedAt")
+              VALUES (${it.match.id}, ${it.match.sport}, ${it.match.home.name}, ${it.match.away.name}, ${it.marketOdds.homeOdd ?? null}, ${it.marketOdds.drawOdd ?? null}, ${it.marketOdds.awayOdd ?? null}, ${it.marketOdds.totalLine ?? null}, ${it.marketOdds.overOdd ?? null}, ${it.marketOdds.underOdd ?? null}, ${it.marketOdds.bookmakerCount}, now())`
+          )
+        );
+
+        for (const it of withOdds) {
+          const op = openMap.get(it.match.id);
+          if (op) {
+            it.marketOdds = {
+              ...it.marketOdds,
+              openingHomeOdd: op.oh || undefined,
+              openingAwayOdd: op.oa || undefined,
+              homeDropPct: op.oh > 1.01 && it.marketOdds.homeOdd ? Math.round(((op.oh - it.marketOdds.homeOdd) / op.oh) * 1000) / 10 : undefined,
+              awayDropPct: op.oa > 1.01 && it.marketOdds.awayOdd ? Math.round(((op.oa - it.marketOdds.awayOdd) / op.oa) * 1000) / 10 : undefined
+            };
+          }
         }
       }
     } catch (err) {

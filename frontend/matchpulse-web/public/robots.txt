@@ -1,5 +1,6 @@
+# Indexing temporarily disabled until custom domain launch
 User-agent: *
-Allow: /
-Disallow: /api/
+Disallow: /
 
-Sitemap: https://edgepulse-tau.vercel.app/sitemap.xml
+# Ready for launch: replace domain and change Disallow to /api/
+# Sitemap: https://edgepulse-tau.vercel.app/sitemap.xml

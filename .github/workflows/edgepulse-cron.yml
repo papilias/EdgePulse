@@ -2,8 +2,9 @@ name: EdgePulse Auto-Sync Cron
 
 on:
   schedule:
-    # Runs every 30 minutes to keep live slates, odds snapshots, Elo, baselines & Bet Tracker fresh
+    # Runs every 30 minutes baseline + every 15 minutes during peak match hours (13:00-21:59 UTC) for tighter closing odds / CLV
     - cron: "*/30 * * * *"
+    - cron: "15,45 13-21 * * *"
   workflow_dispatch:
 
 jobs:
